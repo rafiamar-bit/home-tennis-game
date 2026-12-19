@@ -111,6 +111,9 @@ const calib = Object.assign({
 }, JSON.parse(localStorage.getItem('tennisCalib') || '{}'));
 const saveCalib = () => localStorage.setItem('tennisCalib', JSON.stringify(calib));
 
+// טלפון: מודלים קלים, רזולוציה נמוכה יותר, כדי לשמור על 30 עד 60 פריימים
+const MOBILE = /Android|iPhone|iPad/i.test(navigator.userAgent) || new URLSearchParams(location.search).has('lite');
+
 const ui = {
   level: () => LEVELS[+document.getElementById('sLevel').value],
   hand: () => document.getElementById('sHand').value,
@@ -121,7 +124,7 @@ const ui = {
    ========================================================= */
 const canvas = document.getElementById('c3d');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setPixelRatio(MOBILE ? 1 : Math.min(devicePixelRatio, 1.5));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -149,7 +152,7 @@ scene.add(new THREE.HemisphereLight(0xdfefff, 0x3b4a2a, 0.9));
 const sun = new THREE.DirectionalLight(0xfff3e0, 2.4);
 sun.position.set(-18, 30, 12);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(MOBILE ? 1024 : 2048, MOBILE ? 1024 : 2048);
 Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, near: 1, far: 90 });
 sun.shadow.bias = -0.0004;
 scene.add(sun);
@@ -540,7 +543,7 @@ async function startCamera() {
     const vision = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14');
     const fs = await vision.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
     const make = delegate => vision.PoseLandmarker.createFromOptions(fs, {
-      baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task', delegate },
+      baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/' + (MOBILE ? 'pose_landmarker_lite/float16/1/pose_landmarker_lite.task' : 'pose_landmarker_full/float16/1/pose_landmarker_full.task'), delegate },
       runningMode: 'VIDEO', numPoses: 1, minPoseDetectionConfidence: .5, minPosePresenceConfidence: .5, minTrackingConfidence: .5,
     });
     try { tracker.pose = await make('GPU'); } catch { tracker.pose = await make('CPU'); }
@@ -551,7 +554,7 @@ async function startCamera() {
     });
     try { tracker.handLm = await makeHand('GPU'); } catch { try { tracker.handLm = await makeHand('CPU'); } catch (e) { console.warn('hand model failed', e); } }
     st.textContent = 'מבקש גישה למצלמה...';
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } }, audio: false });
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: MOBILE ? 960 : 1280 }, height: { ideal: MOBILE ? 540 : 720 }, frameRate: { ideal: 60 } }, audio: false });
     video.srcObject = stream; await video.play();
     tracker.on = true;
     const s = stream.getVideoTracks()[0].getSettings();
