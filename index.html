@@ -446,13 +446,15 @@ function retarget(rb) {
   rb.racket.visible = h.root.visible !== false && (h !== me || me.root.visible);
   model.visible = rb.racket.visible;
 }
+// באתר: נטען מהרשת. בקובץ מקומי: מהעותק המוטמע (בלי בעיות CORS)
+const MODEL_URL = 'https://raw.githubusercontent.com/mrdoob/three.js/r160/examples/models/gltf/Michelle.glb';
 function loadRealBodies() {
-  if (!window.OPPONENT_GLB_B64) return;
-  const bin = Uint8Array.from(atob(window.OPPONENT_GLB_B64), c => c.charCodeAt(0));
-  new GLTFLoader().parse(bin.buffer, '', g => {
-    attachRealBody(opp, g.scene, null);
-    attachRealBody(me, g.scene, null);
-  }, e => console.warn('model load failed, keeping simple body', e));
+  const done = g => { attachRealBody(opp, g.scene, null); attachRealBody(me, g.scene, null); };
+  const fail = e => console.warn('model load failed, keeping simple body', e);
+  if (window.OPPONENT_GLB_B64) {
+    const bin = Uint8Array.from(atob(window.OPPONENT_GLB_B64), c => c.charCodeAt(0));
+    new GLTFLoader().parse(bin.buffer, '', done, fail);
+  } else new GLTFLoader().load(MODEL_URL, done, undefined, fail);
 }
 loadRealBodies();
 
