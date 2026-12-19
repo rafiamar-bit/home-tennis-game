@@ -724,7 +724,9 @@ function endPoint(loser, reason) {
   game.phase = 'point'; game.timer = 1.8;
   const winner = loser === 'me' ? 'opp' : 'me';
   const txt = { out: 'אאוט', net: 'רשת', double: 'שתי קפיצות', miss: 'פספוס', winner: 'ווינר!' }[reason] || '';
-  if (game.mode === 'match') { award(winner); banner(winner === 'me' ? `נקודה שלך ${txt ? '· ' + txt : ''}` : `נקודה ליריב ${txt ? '· ' + txt : ''}`, winner === 'me' ? 'good' : 'bad'); }
+  if (reason === 'out') umpire('Out!'); else if (reason === 'net') umpire('Net');
+  if (winner === 'me' && (reason === 'winner' || game.mode === 'match')) sfx('applause'); else if (reason === 'miss' || reason === 'double') sfx('ooh');
+  if (game.mode === 'match') { award(winner); setTimeout(() => umpire(scoreCall()), reason === 'out' || reason === 'net' ? 900 : 300); banner(winner === 'me' ? `נקודה שלך ${txt ? '· ' + txt : ''}` : `נקודה ליריב ${txt ? '· ' + txt : ''}`, winner === 'me' ? 'good' : 'bad'); }
   else if (game.mode === 'training') banner(txt || '', reason === 'winner' ? 'good' : 'mid');
   // משוב לחבטה האחרונה שלך
   const sh = game.rally.shot;
@@ -732,7 +734,7 @@ function endPoint(loser, reason) {
   updateScore();
 }
 function onBallEvent(e, p) {
-  if (e === 'bounce') sfx('bounce', p);
+  if (e === 'bounce') sfx('bounce', p, Math.min(Math.abs(ball.v.y) / 6, 1.2));
   if (game.phase !== 'live') return;
   const r = game.rally;
   if (e === 'net') { r.net = true; sfx('net', p); return; }
@@ -775,7 +777,7 @@ function oppHit(fromP, isFeed) {
   if (!sol) return false;
   ball.p.copy(fromP); ball.v.copy(sol.v); ball.w.copy(sol.w); ball.active = true;
   Object.assign(game.rally, { lastHitter: 'opp', bounces: 0, net: false });
-  sfx('hit', fromP, .8);
+  sfx('oppHit', fromP);
   me.anim.bounce = 1; // ספליט סטפ
   return true;
 }
@@ -825,6 +827,7 @@ function playerSwing(sw) {
   const fhSide = (bx - input.px) * (R ? 1 : -1) >= 0;
   // אנימציית הדמות שלך
   startSwing(me, fhSide === R ? 'fh' : 'bh', .55, null);
+  sfx('whoosh', null, sw.speed / 9);
   const idealZ = input.pz - .8;
   const zoneBack = idealZ - 1.4 - lv.window, zoneFront = idealZ + 1.2 + lv.window * .5;
   const reach = 1.55 + lv.reach;
@@ -834,6 +837,7 @@ function playerSwing(sw) {
     if (incoming && game.phase === 'live') {
       const msg = bz < zoneBack ? `מוקדם מדי ב-${Math.round(timing * 1000)} מילישניות` : bz > zoneFront ? `מאוחר מדי ב-${Math.round(-timing * 1000)} מילישניות` : 'רחוק מדי מהכדור. זוז אליו';
       fbTip.innerHTML = `<span class="bad">החטאה:</span> ${msg}`;
+      sfx('miss');
     }
     return;
   }
@@ -868,7 +872,10 @@ function playerSwing(sw) {
   const shot = { tiltDeg: tilt * 57.3, yawDeg: yawRel * 57.3, timingMs: timing * 1000, racketKmh: racketHead * 3.6, ballKmh: v.length() * 3.6, rpm: w.length() * 9.55, fh: fhSide, judged: false };
   game.rally.shot = shot;
   game.stats.hits++; game.stats.speedSum += shot.ballKmh; game.stats.tiltAbs += Math.abs(shot.tiltDeg); game.stats.timingAbs += Math.abs(shot.timingMs);
-  sfx('hit', ball.p, Math.min(speed / 30, 1.3));
+  // איכות המגע: תזמון ומרחק מנקודת המתיקות
+  const quality = THREE.MathUtils.clamp(1 - Math.abs(timing) * 6 - Math.max(0, Math.abs(bx - input.px) - 1.2) * .8, 0, 1);
+  sfx('hit', ball.p, Math.min(speed / 30, 1.4), quality);
+  shot.quality = quality;
   showFeedback(shot);
   oppState.plan = game.mode === 'match' ? planOpp() : null;
   updateStats();
@@ -949,22 +956,106 @@ function calibTick(dt) {
 }
 
 /* =========================================================
-   8. סאונד קצר (Web Audio, בלי קבצים)
+   8. מנוע סאונד מסונכרן (Web Audio, מסונתז, בלי קבצים)
+   כל צליל מתנגן באותו פריים שבו קרה האירוע בפיזיקה,
+   עם מיקום סטריאו (ימין/שמאל) ועוצמה לפי מרחק.
    ========================================================= */
-let actx = null;
-function sfx(kind, p, vol = 1) {
+let actx = null, master = null, noiseBuf = null, crowdGain = null;
+function audioInit() {
+  if (actx) { if (actx.state === 'suspended') actx.resume(); return; }
+  actx = new AudioContext({ latencyHint: 'interactive' });
+  master = actx.createDynamicsCompressor(); master.threshold.value = -10; master.ratio.value = 4; master.connect(actx.destination);
+  noiseBuf = actx.createBuffer(1, actx.sampleRate * 2, actx.sampleRate);
+  const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  // רחש קהל קבוע ברקע
+  const n = actx.createBufferSource(); n.buffer = noiseBuf; n.loop = true;
+  const lp = actx.createBiquadFilter(); lp.type = 'bandpass'; lp.frequency.value = 450; lp.Q.value = .5;
+  crowdGain = actx.createGain(); crowdGain.gain.value = .025;
+  n.connect(lp); lp.connect(crowdGain); crowdGain.connect(master); n.start();
+}
+addEventListener('pointerdown', audioInit); addEventListener('keydown', audioInit);
+function chan(p, vol) { // ערוץ עם עוצמה לפי מרחק ופאן לפי מיקום
+  const g = actx.createGain();
+  const dist = p ? p.distanceTo(camera.position) : 1;
+  g.gain.value = vol * Math.min(1.4, 2.2 / (1 + dist * .18));
+  const pan = actx.createStereoPanner();
+  pan.pan.value = p ? THREE.MathUtils.clamp((p.x - camera.position.x) / 6, -1, 1) : 0;
+  g.connect(pan); pan.connect(master);
+  return g;
+}
+function tone(out, t, freq, dur, vol, type = 'sine', freqEnd) {
+  const o = actx.createOscillator(); o.type = type; o.frequency.setValueAtTime(freq, t);
+  if (freqEnd) o.frequency.exponentialRampToValueAtTime(freqEnd, t + dur);
+  const g = actx.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  o.connect(g); g.connect(out); o.start(t); o.stop(t + dur + .02);
+}
+function noise(out, t, dur, vol, type, freq, q = 1, freqEnd, attack = .001) {
+  const src = actx.createBufferSource(); src.buffer = noiseBuf; src.playbackRate.value = 1;
+  const f = actx.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(freq, t); f.Q.value = q;
+  if (freqEnd) f.frequency.exponentialRampToValueAtTime(freqEnd, t + dur);
+  const g = actx.createGain(); g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  src.connect(f); f.connect(g); g.connect(out); src.start(t, Math.random() * 1.5); src.stop(t + dur + .02);
+}
+// quality: 1 = מרכז המיתרים, 0 = מסגרת. power: 0..1.5
+function sfx(kind, p, power = 1, quality = 1) {
+  if (!actx) return;
   try {
-    actx = actx || new AudioContext();
     const t = actx.currentTime;
-    const dist = p ? p.distanceTo(camera.position) : 5;
-    const g = actx.createGain(); g.gain.value = Math.min(1, 3 / (1 + dist * .25)) * vol * .6; g.connect(actx.destination);
-    const len = kind === 'hit' ? .07 : .04;
-    const buf = actx.createBuffer(1, actx.sampleRate * len, actx.sampleRate), d = buf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (d.length * (kind === 'hit' ? .18 : .25)));
-    const src = actx.createBufferSource(); src.buffer = buf;
-    const f = actx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = kind === 'hit' ? 1400 : kind === 'net' ? 300 : 700; f.Q.value = 1.2;
-    src.connect(f); f.connect(g); src.start(t);
+    if (kind === 'hit') {
+      const o = chan(p, .9 * Math.min(power, 1.5) + .25);
+      noise(o, t, .012, 1.0, 'highpass', 2500);                 // הקליק של הפגיעה
+      tone(o, t, 430 + power * 160, .05 + quality * .03, .9 * quality + .15); // "פוק" של מיתרים
+      tone(o, t, 150, .07, .6, 'sine', 90);                      // גוף הכדור
+      noise(o, t, .05, .5, 'bandpass', 1200, 1.5);
+      if (quality < .6) { // מסגרת: צליל מתכתי לא נעים
+        const fr = 1 - quality;
+        for (const f of [880, 1330, 2090, 2770]) tone(o, t, f * (1 + Math.random() * .03), .18, .18 * fr, 'triangle');
+      }
+    } else if (kind === 'oppHit') {
+      const o = chan(p, .7);
+      noise(o, t, .01, .8, 'highpass', 2200); tone(o, t, 470, .06, .7); tone(o, t, 140, .06, .4, 'sine', 90);
+    } else if (kind === 'whoosh') { // תנופת מחבט באוויר
+      const o = chan(null, .25 + Math.min(power, 1.5) * .45);
+      const d = .28 - Math.min(power, 1) * .08;
+      noise(o, t, d, .9, 'bandpass', 350, 1.2, 1700, d * .45);
+      noise(o, t + d * .35, d * .6, .5, 'bandpass', 1500, 2, 500, .02);
+    } else if (kind === 'miss') { // החטאה: צליל נמוך שמרגישים
+      const o = chan(null, .5);
+      tone(o, t + .05, 220, .22, .35, 'triangle', 110);
+      if (crowdGain) { crowdGain.gain.setTargetAtTime(.07, t, .05); crowdGain.gain.setTargetAtTime(.025, t + .6, .3); }
+    } else if (kind === 'bounce') {
+      const o = chan(p, .6 * Math.min(power, 1.2) + .1);
+      tone(o, t, 190, .05, .8, 'sine', 120); noise(o, t, .025, .6, 'bandpass', 1100, 1.2);
+    } else if (kind === 'net') {
+      const o = chan(p, .8);
+      tone(o, t, 110, .18, .7, 'sine', 70); noise(o, t, .25, .5, 'lowpass', 500);
+      for (let i = 0; i < 5; i++) noise(o, t + .03 * i, .03, .2, 'bandpass', 900, 3);
+    } else if (kind === 'applause') {
+      const o = chan(null, .5);
+      for (let i = 0; i < 90; i++) noise(o, t + Math.random() * 2.2 * Math.random(), .02, .15 + Math.random() * .2, 'bandpass', 1200 + Math.random() * 1500, 1.5);
+      if (crowdGain) { crowdGain.gain.setTargetAtTime(.09, t, .1); crowdGain.gain.setTargetAtTime(.025, t + 1.5, .5); }
+    } else if (kind === 'ooh') { // "אוווו" של הקהל
+      const o = chan(null, .35);
+      for (const f of [260, 330, 390]) tone(o, t, f, .9, .12, 'sawtooth', f * .8);
+    }
+  } catch (e) { console.warn(e); }
+}
+// שופט כיסא (קול)
+function umpire(text) {
+  try {
+    if (!window.speechSynthesis) return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text); u.lang = 'en-GB'; u.rate = 1.05; u.pitch = .9; u.volume = .9;
+    speechSynthesis.speak(u);
   } catch { }
+}
+const CALL = ['Love', 'Fifteen', 'Thirty', 'Forty'];
+function scoreCall() {
+  const s = game.score;
+  if (s.me === 0 && s.opp === 0) return 'Game';
+  if (s.me >= 3 && s.opp >= 3) return s.me === s.opp ? 'Deuce' : s.me > s.opp ? 'Advantage player' : 'Advantage opponent';
+  if (s.me === s.opp) return CALL[s.me] + ' all';
+  return CALL[s.me] + ' ' + CALL[s.opp];
 }
 
 /* =========================================================
