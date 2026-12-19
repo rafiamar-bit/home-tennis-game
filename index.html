@@ -1,0 +1,1110 @@
+<!DOCTYPE html>
+<!-- קובץ: tennis/index.html  |  טניס מקרן + וובקאם, אב-טיפוס 1 -->
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>טניס בבית: מקרן + וובקאם</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:"Segoe UI",Arial,sans-serif;color:#fff}
+  #c3d{position:fixed;inset:0;width:100%;height:100%;display:block}
+  .panel{position:fixed;background:rgba(10,14,20,.72);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:10px 14px;backdrop-filter:blur(6px)}
+  #score{top:14px;left:50%;transform:translateX(-50%);font-size:22px;font-weight:700;letter-spacing:.5px;text-align:center;min-width:260px}
+  #score small{display:block;font-size:13px;font-weight:400;opacity:.75}
+  #feedback{top:14px;right:14px;width:300px;font-size:14px;line-height:1.55}
+  #feedback h3{margin:0 0 6px;font-size:15px}
+  #feedback .tip{margin-top:8px;padding:8px;border-radius:8px;background:rgba(255,255,255,.08);font-size:14px}
+  .good{color:#7CFF9B}.bad{color:#FF8A7A}.mid{color:#FFD36E}
+  #controls{bottom:14px;right:14px;display:flex;flex-wrap:wrap;gap:6px;max-width:560px;align-items:center}
+  #controls button,#controls select{background:#1f2a38;color:#fff;border:1px solid #3a4a60;border-radius:8px;padding:7px 11px;font-size:14px;cursor:pointer}
+  #controls button:hover{background:#2c3c52}
+  #controls button.primary{background:#2f7d4f;border-color:#3fa36a}
+  #camwrap{bottom:14px;left:14px;padding:6px}
+  #camview{width:280px;height:158px;display:block;border-radius:8px;background:#111}
+  #camstatus{font-size:12px;opacity:.8;margin-top:4px;text-align:center}
+  #overlay{position:fixed;inset:0;display:none;align-items:center;justify-content:center;pointer-events:none}
+  #overlay .box{background:rgba(0,0,0,.7);padding:26px 34px;border-radius:16px;text-align:center;max-width:720px;font-size:26px;line-height:1.5}
+  #overlay .count{font-size:64px;font-weight:800;margin-top:8px}
+  #banner{position:fixed;top:40%;left:50%;transform:translate(-50%,-50%);font-size:54px;font-weight:800;text-shadow:0 4px 20px rgba(0,0,0,.8);opacity:0;transition:opacity .25s;pointer-events:none}
+  #stats{bottom:200px;left:14px;font-size:13px;line-height:1.5;display:none;width:280px}
+  .hide-ui .panel{display:none!important}
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+</script>
+<script src="models/opponent_model.js"></script>
+</head>
+<body>
+<canvas id="c3d"></canvas>
+
+<div id="score" class="panel">0 : 0<small>לחץ "משחק" או "אימון" כדי להתחיל</small></div>
+
+<div id="feedback" class="panel">
+  <h3>משוב חבטה</h3>
+  <div id="fbBody">עוד לא חבטת.</div>
+  <div class="tip" id="fbTip">טיפ: התחל ב"כיול" כדי שהמצלמה תלמד את הגוף והמחבט שלך.</div>
+</div>
+
+<div id="stats" class="panel"></div>
+
+<div id="camwrap" class="panel">
+  <canvas id="camview" width="480" height="270"></canvas>
+  <div id="camstatus">מצלמה כבויה. מצב עכבר ומקלדת.</div>
+</div>
+
+<div id="controls" class="panel">
+  <button id="bCam" class="primary">הפעל מצלמה</button>
+  <button id="bCalib">כיול</button>
+  <button id="bTrain">אימון</button>
+  <button id="bMatch">משחק</button>
+  <select id="sLevel">
+    <option value="0">רמה: מתחיל</option>
+    <option value="1" selected>רמה: בינוני</option>
+    <option value="2">רמה: מתקדם</option>
+    <option value="3">רמה: מקצוען</option>
+  </select>
+  <select id="sHand">
+    <option value="R">יד ימין</option>
+    <option value="L">יד שמאל</option>
+  </select>
+  <select id="sTrainPat">
+    <option value="mix">אימון: מעורב</option>
+    <option value="fh">אימון: פורהנד</option>
+    <option value="bh">אימון: בקהנד</option>
+    <option value="run">אימון: ריצה לצדדים</option>
+  </select>
+  <button id="bView">מבט: גוף ראשון</button>
+  <button id="bFull">מסך מלא</button>
+</div>
+
+<div id="overlay"><div class="box"><div id="ovText"></div><div class="count" id="ovCount"></div></div></div>
+<div id="banner"></div>
+<video id="cam" playsinline muted style="display:none"></video>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+
+/* =========================================================
+   1. הגדרות
+   ========================================================= */
+const COURT = { HALF_L: 11.885, HALF_W: 4.115, HALF_WD: 5.485, NET_C: 0.914, NET_P: 1.07, POST_X: 6.4 };
+const BALL = { R: 0.0335, M: 0.0577, CD: 0.55, RHO: 1.21 };
+BALL.A = Math.PI * BALL.R * BALL.R;
+BALL.KD = 0.5 * BALL.RHO * BALL.CD * BALL.A / BALL.M;
+const G = 9.81, DT = 1 / 240;
+const PLAYER_BASE_Z = 12.2;
+
+// רמות: עזרה בכיוון, טווח הגעה נוסף, מהירות יריב, דיוק יריב, מהירות ריצה של היריב
+const LEVELS = [
+  { name: 'מתחיל',  assist: .75, reach: 1.1, oppSpeed: 15, oppErr: 1.6, oppRun: 4.6, oppReach: 1.0, window: .5 },
+  { name: 'בינוני', assist: .45, reach: .65, oppSpeed: 20, oppErr: 1.1, oppRun: 5.6, oppReach: 1.2, window: .3 },
+  { name: 'מתקדם',  assist: .2,  reach: .3,  oppSpeed: 25, oppErr: .7,  oppRun: 6.6, oppReach: 1.4, window: .15 },
+  { name: 'מקצוען', assist: 0,   reach: 0,   oppSpeed: 30, oppErr: .4,  oppRun: 7.6, oppReach: 1.6, window: 0 },
+];
+
+const calib = Object.assign({
+  hipX: 0.5, torso: 0.28, d0: 2.8,
+  fhEl: 0, fhYaw: 0, bhEl: 0, bhYaw: 0,
+  swingThresh: 2.2, gainX: 2.6, gainZ: 3.0, latency: 0.08,
+}, JSON.parse(localStorage.getItem('tennisCalib') || '{}'));
+const saveCalib = () => localStorage.setItem('tennisCalib', JSON.stringify(calib));
+
+const ui = {
+  level: () => LEVELS[+document.getElementById('sLevel').value],
+  hand: () => document.getElementById('sHand').value,
+};
+
+/* =========================================================
+   2. סצנה: המגרש קבוע, אז מרנדרים את הצללים שלו פעם אחת
+   ========================================================= */
+const canvas = document.getElementById('c3d');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0x9fb8d0, 60, 160);
+
+// שמיים בגרדיאנט
+{
+  const g = new THREE.SphereGeometry(300, 32, 16);
+  const m = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: {},
+    vertexShader: `varying vec3 vp; void main(){ vp=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+    fragmentShader: `varying vec3 vp; void main(){ float h=max(vp.y,0.); vec3 c=mix(vec3(.78,.86,.95),vec3(.28,.52,.86),pow(h,.6)); gl_FragColor=vec4(c,1.); }`
+  });
+  scene.add(new THREE.Mesh(g, m));
+}
+
+const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.05, 400);
+scene.add(new THREE.HemisphereLight(0xdfefff, 0x3b4a2a, 0.9));
+const sun = new THREE.DirectionalLight(0xfff3e0, 2.4);
+sun.position.set(-18, 30, 12);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, near: 1, far: 90 });
+sun.shadow.bias = -0.0004;
+scene.add(sun);
+
+function courtTexture() {
+  // טקסטורה אחת למשטח + קווים: ציור חד-פעמי לקנבס
+  const W = 1024, H = 2048, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d');
+  const sx = W / 18, sz = H / 36; // מטר לפיקסל. אזור 18x36 מטר
+  const px = v => W / 2 + v * sx, pz = v => H / 2 + v * sz;
+  x.fillStyle = '#2f6e4f'; x.fillRect(0, 0, W, H);
+  x.fillStyle = '#2b5f9e'; x.fillRect(px(-COURT.HALF_WD - 1), pz(-COURT.HALF_L - 1.5), (COURT.HALF_WD + 1) * 2 * sx, (COURT.HALF_L + 1.5) * 2 * sz);
+  // רעש עדין למשטח
+  const img = x.getImageData(0, 0, W, H);
+  for (let i = 0; i < img.data.length; i += 4) { const n = (Math.random() - .5) * 10; img.data[i] += n; img.data[i + 1] += n; img.data[i + 2] += n; }
+  x.putImageData(img, 0, 0);
+  x.strokeStyle = '#f4f4f0'; x.lineWidth = 0.05 * sx;
+  const line = (x1, z1, x2, z2) => { x.beginPath(); x.moveTo(px(x1), pz(z1)); x.lineTo(px(x2), pz(z2)); x.stroke(); };
+  const L = COURT.HALF_L, Ws = COURT.HALF_W, Wd = COURT.HALF_WD, S = 6.4;
+  x.lineWidth = 0.1 * sx; line(-Wd, -L, Wd, -L); line(-Wd, L, Wd, L);
+  x.lineWidth = 0.05 * sx;
+  line(-Wd, -L, -Wd, L); line(Wd, -L, Wd, L); line(-Ws, -L, -Ws, L); line(Ws, -L, Ws, L);
+  line(-Ws, -S, Ws, -S); line(-Ws, S, Ws, S); line(0, -S, 0, S);
+  line(0, -L, 0, -L + .15); line(0, L, 0, L - .15);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+{
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(18, 36), new THREE.MeshStandardMaterial({ map: courtTexture(), roughness: .85 }));
+  ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+  const outer = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: 0x2a5e44, roughness: 1 }));
+  outer.rotation.x = -Math.PI / 2; outer.position.y = -0.01; outer.receiveShadow = true; scene.add(outer);
+
+  // רשת
+  const netMat = new THREE.MeshStandardMaterial({ color: 0x111111, transparent: true, opacity: .55, side: THREE.DoubleSide, roughness: 1 });
+  const netGeo = new THREE.PlaneGeometry(COURT.POST_X * 2, 1, 40, 1);
+  const pos = netGeo.attributes.position;
+  for (let i = 0; i < pos.count; i++) { const X = pos.getX(i), Y = pos.getY(i); const h = netH(X); pos.setY(i, Y > 0 ? h : 0); }
+  netGeo.computeVertexNormals();
+  const net = new THREE.Mesh(netGeo, netMat); net.castShadow = true; scene.add(net);
+  const tapePts = []; for (let i = 0; i <= 40; i++) { const X = -COURT.POST_X + i * COURT.POST_X * 2 / 40; tapePts.push(new THREE.Vector3(X, netH(X), 0)); }
+  const tape = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(tapePts), 60, .025, 6), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+  tape.castShadow = true; scene.add(tape);
+  for (const s of [-1, 1]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(.04, .04, 1.1, 12), new THREE.MeshStandardMaterial({ color: 0x1d3b2b, metalness: .4, roughness: .4 }));
+    post.position.set(s * COURT.POST_X, .55, 0); post.castShadow = true; scene.add(post);
+  }
+  // גדר, יציעים ותאורה סביב
+  const fenceMat = new THREE.MeshStandardMaterial({ color: 0x2f5e47, roughness: .9, emissive: 0x0c1a12 });
+  const addBox = (w, h, d, x, y, z, m = fenceMat) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.receiveShadow = true; scene.add(b); return b; };
+  addBox(22, 3, .2, 0, 1.5, -19); addBox(22, 3, .2, 0, 1.5, 19);
+  addBox(.2, 3, 38, -11, 1.5, 0); addBox(.2, 3, 38, 11, 1.5, 0);
+  const standMat = new THREE.MeshStandardMaterial({ color: 0x5a6470, roughness: .9 });
+  for (let r = 0; r < 6; r++) {
+    addBox(30, .5, 1.2, 0, 3.2 + r * .55, -20 - r * 1.2, standMat);
+    addBox(1.2, .5, 40, -12.5 - r * 1.2, 3.2 + r * .55, 0, standMat);
+    addBox(1.2, .5, 40, 12.5 + r * 1.2, 3.2 + r * .55, 0, standMat);
+  }
+  // קהל: הרבה נקודות צבע בגיאומטריה אחת (זול לרינדור)
+  const crowd = new THREE.InstancedMesh(new THREE.BoxGeometry(.4, .6, .3), new THREE.MeshStandardMaterial({ roughness: 1 }), 900);
+  const m4 = new THREE.Matrix4(), col = new THREE.Color(); let k = 0;
+  for (let r = 0; r < 6; r++) for (let i = 0; i < 50 && k < 900; i++) {
+    m4.makeTranslation(-14 + i * .57 + Math.random() * .2, 3.75 + r * .55, -20 - r * 1.2); crowd.setMatrixAt(k, m4);
+    col.setHSL(Math.random(), .5, .35 + Math.random() * .3); crowd.setColorAt(k++, col);
+    if (k < 900 && i < 50) { m4.makeTranslation(-12.5 - r * 1.2, 3.75 + r * .55, -18 + i * .72); crowd.setMatrixAt(k, m4); col.setHSL(Math.random(), .5, .4); crowd.setColorAt(k++, col); }
+    if (k < 900 && i < 50) { m4.makeTranslation(12.5 + r * 1.2, 3.75 + r * .55, -18 + i * .72); crowd.setMatrixAt(k, m4); col.setHSL(Math.random(), .5, .4); crowd.setColorAt(k++, col); }
+  }
+  crowd.count = k; scene.add(crowd);
+}
+function netH(x) { const t = Math.min(Math.abs(x) / COURT.POST_X, 1); return COURT.NET_C + (COURT.NET_P - COURT.NET_C) * t * t; }
+
+/* =========================================================
+   3. דמות אנושית עם שלד ואנימציה פרוצדורלית
+   ========================================================= */
+function makeHuman(shirtColor, shortsColor) {
+  const M = c => new THREE.MeshStandardMaterial({ color: c, roughness: .65 });
+  const skin = M(0xc98d68), shirt = M(shirtColor), shorts = M(shortsColor), shoe = M(0xf2f2f2), hair = M(0x2a1d14);
+  const cast = o => { o.traverse(n => { if (n.isMesh) n.castShadow = true; }); return o; };
+  const limb = (len, r1, r2, mat) => {
+    const g = new THREE.Group();
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r2, r1, len, 12), mat); m.position.y = -len / 2; g.add(m);
+    const j = new THREE.Mesh(new THREE.SphereGeometry(r1, 12, 8), mat); g.add(j);
+    return g;
+  };
+  const root = new THREE.Group();
+  const hips = new THREE.Group(); hips.position.y = .96; root.add(hips);
+  const pelvis = new THREE.Mesh(new THREE.CapsuleGeometry(.14, .12, 4, 12), shorts); pelvis.rotation.z = Math.PI / 2; hips.add(pelvis);
+  const spine = new THREE.Group(); hips.add(spine);
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(.16, .32, 6, 14), shirt); torso.position.y = .3; torso.scale.set(1.1, 1, .75); spine.add(torso);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(.05, .055, .1, 10), skin); neck.position.y = .58; spine.add(neck);
+  const head = new THREE.Group(); head.position.y = .7; spine.add(head);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(.11, 20, 16), skin); skull.scale.set(.9, 1.05, 1); head.add(skull);
+  const hairM = new THREE.Mesh(new THREE.SphereGeometry(.115, 20, 16, 0, Math.PI * 2, 0, Math.PI / 2), hair); hairM.position.y = .02; head.add(hairM);
+  const band = new THREE.Mesh(new THREE.TorusGeometry(.105, .012, 6, 20), M(0xffffff)); band.rotation.x = Math.PI / 2; band.position.y = .04; head.add(band);
+  const sh = s => { const g = new THREE.Group(); g.position.set(s * .2, .5, 0); spine.add(g); return g; };
+  const lSh = sh(1), rSh = sh(-1);
+  const lUp = limb(.3, .05, .042, shirt), rUp = limb(.3, .05, .042, shirt); lSh.add(lUp); rSh.add(rUp);
+  const lEl = new THREE.Group(), rEl = new THREE.Group(); lEl.position.y = -.3; rEl.position.y = -.3; lUp.add(lEl); rUp.add(rEl);
+  lEl.add(limb(.27, .04, .032, skin)); rEl.add(limb(.27, .04, .032, skin));
+  const lHand = new THREE.Group(), rHand = new THREE.Group(); lHand.position.y = -.28; rHand.position.y = -.28; lEl.add(lHand); rEl.add(rHand);
+  lHand.add(new THREE.Mesh(new THREE.SphereGeometry(.042, 10, 8), skin)); rHand.add(new THREE.Mesh(new THREE.SphereGeometry(.042, 10, 8), skin));
+  const leg = s => { const g = new THREE.Group(); g.position.set(s * .1, -.03, 0); hips.add(g); return g; };
+  const lHip = leg(1), rHip = leg(-1);
+  const lTh = limb(.45, .075, .055, shorts), rTh = limb(.45, .075, .055, shorts); lHip.add(lTh); rHip.add(rTh);
+  const lKn = new THREE.Group(), rKn = new THREE.Group(); lKn.position.y = -.45; rKn.position.y = -.45; lTh.add(lKn); rTh.add(rKn);
+  lKn.add(limb(.45, .055, .04, skin)); rKn.add(limb(.45, .055, .04, skin));
+  for (const k of [lKn, rKn]) { const f = new THREE.Mesh(new THREE.BoxGeometry(.1, .07, .26), shoe); f.position.set(0, -.47, .06); k.add(f); }
+  // מחבט ביד ימין
+  const racket = makeRacket(); racket.position.y = -.02; racket.rotation.x = 0; rHand.add(racket);
+  cast(root);
+  return { root, hips, spine, head, lSh, rSh, lEl, rEl, lHip, rHip, lKn, rKn, racket, rHand,
+    anim: { phase: 0, speed: 0, swing: -1, swingType: 'fh', swingDur: .7, bounce: 0, onContact: null, contactDone: false } };
+}
+function makeRacket(opacity = 1) {
+  const g = new THREE.Group();
+  const tr = opacity < 1;
+  const frameM = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, metalness: .3, roughness: .4, transparent: tr, opacity });
+  const accent = new THREE.MeshStandardMaterial({ color: 0xd6302b, roughness: .5, transparent: tr, opacity });
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(.016, .016, .2, 8), accent); handle.position.y = -.1; g.add(handle);
+  const throat = new THREE.Mesh(new THREE.CylinderGeometry(.01, .012, .12, 6), frameM); throat.position.y = -.26; g.add(throat);
+  const head = new THREE.Mesh(new THREE.TorusGeometry(.13, .011, 8, 32), frameM); head.scale.set(.8, 1.05, 1); head.position.y = -.46; g.add(head);
+  const strings = new THREE.Mesh(new THREE.CircleGeometry(.125, 24), new THREE.MeshStandardMaterial({ color: 0xeeeedd, transparent: true, opacity: tr ? opacity * .45 : .35, side: THREE.DoubleSide }));
+  strings.scale.set(.8, 1.05, 1); strings.position.y = -.46; g.add(strings);
+  return g;
+}
+const ss = t => t * t * (3 - 2 * t);
+function keyf(s, keys) { // אינטרפולציה חלקה בין פריימי מפתח
+  if (s <= keys[0][0]) return keys[0][1];
+  for (let i = 1; i < keys.length; i++) if (s <= keys[i][0]) {
+    const [t0, v0] = keys[i - 1], [t1, v1] = keys[i]; return v0 + (v1 - v0) * ss((s - t0) / (t1 - t0));
+  }
+  return keys[keys.length - 1][1];
+}
+function animateHuman(h, dt) {
+  const a = h.anim;
+  a.phase += dt * (2 + a.speed * 2.1);
+  const run = Math.min(a.speed / 5, 1);
+  const ready = 1 - run;
+  const sp = Math.sin(a.phase), cp = Math.cos(a.phase);
+  // תנוחת מוכנות: ברכיים כפופות, גוף רכון
+  const bob = ready * (Math.sin(a.phase * 1.6) * .012) + run * Math.abs(sp) * .05;
+  a.bounce = Math.max(0, a.bounce - dt * 3);
+  const hop = Math.sin(Math.min(a.bounce, 1) * Math.PI) * .12;
+  h.hips.position.y = .9 - ready * .06 + bob + hop;
+  h.spine.rotation.x = .18 + run * .12;
+  h.lHip.rotation.x = run * sp * .9 - ready * .35; h.rHip.rotation.x = -run * sp * .9 - ready * .35;
+  h.lHip.rotation.z = ready * .12; h.rHip.rotation.z = -ready * .12;
+  h.lKn.rotation.x = run * Math.max(0, cp) * 1.3 + ready * .6; h.rKn.rotation.x = run * Math.max(0, -cp) * 1.3 + ready * .6;
+  // ידיים: מוכנות (מחבט מול הגוף) או ריצה
+  let rx = -.9 * ready + run * sp * .7, rz = -.25, ry = 0, rEl = -.9 * ready - run * .9;
+  let lx = -.9 * ready - run * sp * .7, lz = .35 * ready + .1, lEl = -1.3 * ready - run * .9;
+  let spY = 0, spZ = 0;
+  if (a.swing >= 0) {
+    a.swing += dt / a.swingDur;
+    const s = Math.min(a.swing, 1);
+    if (!a.contactDone && s >= .5) { a.contactDone = true; a.onContact && a.onContact(); }
+    if (a.swingType === 'fh') {
+      spY = keyf(s, [[0, 0], [.3, -1.25], [.5, .15], [.8, 1.1], [1, 0]]);
+      rz = keyf(s, [[0, -.25], [.3, -1.1], [.5, -1.25], [.8, -.6], [1, -.25]]);
+      rx = keyf(s, [[0, rx], [.3, .45], [.45, -.2], [.5, -.75], [.8, -1.9], [1, rx]]);
+      ry = keyf(s, [[0, 0], [.3, -.4], [.5, .2], [.8, .9], [1, 0]]);
+      rEl = keyf(s, [[0, rEl], [.3, -.5], [.5, -.15], [.8, -1.2], [1, rEl]]);
+      lx = keyf(s, [[0, lx], [.3, -1.4], [.5, -.6], [.8, -.2], [1, lx]]);
+      lz = keyf(s, [[0, lz], [.3, .9], [.5, .6], [.8, .3], [1, lz]]);
+    } else {
+      spY = keyf(s, [[0, 0], [.3, 1.35], [.5, .1], [.8, -1.0], [1, 0]]);
+      rz = keyf(s, [[0, -.25], [.3, .55], [.5, -.4], [.8, -1.4], [1, -.25]]);
+      rx = keyf(s, [[0, rx], [.3, -.6], [.5, -.9], [.8, -1.8], [1, rx]]);
+      ry = keyf(s, [[0, 0], [.3, .8], [.5, 0], [.8, -.7], [1, 0]]);
+      rEl = keyf(s, [[0, rEl], [.3, -1.2], [.5, -.1], [.8, -.2], [1, rEl]]);
+      lx = keyf(s, [[0, lx], [.3, -1.0], [.5, -.3], [.8, .3], [1, lx]]);
+      lz = keyf(s, [[0, lz], [.3, -.2], [.5, .2], [.8, .9], [1, lz]]);
+    }
+    spZ = Math.sin(s * Math.PI) * .08 * (a.swingType === 'fh' ? 1 : -1);
+    h.lKn.rotation.x += Math.sin(s * Math.PI) * .25; h.rKn.rotation.x += Math.sin(s * Math.PI) * .25;
+    if (a.swing >= 1) { a.swing = -1; }
+  }
+  h.spine.rotation.y = spY; h.spine.rotation.z = spZ;
+  h.rSh.rotation.set(rx, ry, rz); h.rEl.rotation.x = rEl;
+  h.lSh.rotation.set(lx, 0, lz); h.lEl.rotation.x = lEl;
+  h.head.rotation.y = -spY * .6; // הראש נשאר על הכדור
+}
+function startSwing(h, type, dur, onContact) {
+  Object.assign(h.anim, { swing: 0, swingType: type, swingDur: dur, onContact, contactDone: false });
+}
+
+const opp = makeHuman(0x2266cc, 0xf0f0f0);
+opp.root.position.set(0, 0, -PLAYER_BASE_Z);
+scene.add(opp.root);
+const me = makeHuman(0xcc3344, 0x222222); // הדמות שלך, נראית במבט מאחור
+me.root.rotation.y = Math.PI; me.root.visible = false; scene.add(me.root);
+const oppState = { target: new THREE.Vector3(0, 0, -PLAYER_BASE_Z), vel: new THREE.Vector3(), hitAt: -1, plan: null };
+
+/* ---------------------------------------------------------
+   3ב. דמות אנושית אמיתית (מודל עם עור, בגדים ושלד Mixamo)
+   השלד הפרוצדורלי למעלה נשאר "שלד שליטה" בלתי נראה,
+   וכל פריים מיישרים את עצמות הדמות האמיתית לכיוונים שלו.
+   --------------------------------------------------------- */
+const realBodies = [];
+function hideControlRig(h) { h.root.traverse(o => { if (o.isMesh) o.visible = false; }); }
+function attachRealBody(h, gltfScene, tint) {
+  const model = SkeletonUtils.clone(gltfScene);
+  const bones = {};
+  model.traverse(o => {
+    if (o.isBone) bones[o.name.replace('mixamorig:', '').replace('mixamorig', '')] = o;
+    if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; if (tint) { o.material = o.material.clone(); o.material.color.multiply(new THREE.Color(tint)); } }
+  });
+  scene.add(model);
+  const rest = new Map(); for (const k in bones) rest.set(bones[k], bones[k].quaternion.clone());
+  hideControlRig(h);
+  const racket = makeRacket(); scene.add(racket); racket.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  const rb = { h, model, bones, rest, racket, hipsRestY: bones.Hips.position.y };
+  realBodies.push(rb);
+  return rb;
+}
+const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m = new THREE.Matrix4(), _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3();
+const wp = (o, x = 0, y = 0, z = 0) => o.localToWorld(new THREE.Vector3(x, y, z));
+function applyWorldRot(bone, qWorld) { // local' = P^-1 * q * P * local
+  bone.parent.getWorldQuaternion(_q2);
+  const pinv = _q2.clone().invert();
+  bone.quaternion.premultiply(pinv.multiply(qWorld).multiply(_q2));
+  bone.updateMatrixWorld(true);
+}
+function aimBone(bone, child, targetDir) {
+  const cur = wp(child).sub(wp(bone)).normalize();
+  applyWorldRot(bone, _q.clone().setFromUnitVectors(cur, targetDir.clone().normalize()));
+}
+function basis(up, right) {
+  const u = up.clone().normalize(), r = right.clone().addScaledVector(u, -right.dot(u)).normalize(), f = new THREE.Vector3().crossVectors(r, u);
+  return new THREE.Quaternion().setFromRotationMatrix(_m.makeBasis(r, u, f));
+}
+function alignBone(bone, curUp, curRight, tUp, tRight) {
+  const q = basis(tUp, tRight).multiply(basis(curUp, curRight).invert());
+  applyWorldRot(bone, q);
+}
+function retarget(rb) {
+  const { h, bones: B, model } = rb;
+  h.root.updateMatrixWorld(true);
+  for (const [b, q] of rb.rest) b.quaternion.copy(q);
+  model.position.copy(h.root.position); model.quaternion.copy(h.root.quaternion);
+  model.updateMatrixWorld(true);
+  // גובה האגן (קפיצות, כפיפת ברכיים)
+  B.Hips.position.y = rb.hipsRestY + (h.hips.position.y - .96) * 100;
+  model.updateMatrixWorld(true);
+  // אגן: כיוון למעלה + ציר ימין-שמאל
+  const cHipL = wp(h.lHip), cHipR = wp(h.rHip), cHips = wp(h.hips);
+  alignBone(B.Hips, wp(B.Spine).sub(wp(B.Hips)), wp(B.LeftUpLeg).sub(wp(B.RightUpLeg)),
+    wp(h.hips, 0, 1, 0).sub(cHips), cHipL.clone().sub(cHipR));
+  // גו: כולל סיבוב הכתפיים בחבטה
+  const cNeck = wp(h.spine, 0, .58, 0), cSpine = wp(h.spine), cShL = wp(h.lSh), cShR = wp(h.rSh);
+  alignBone(B.Spine, wp(B.Neck).sub(wp(B.Spine)), wp(B.LeftArm).sub(wp(B.RightArm)), cNeck.clone().sub(cSpine), cShL.clone().sub(cShR));
+  // ידיים ורגליים: כיוון כל מקטע
+  aimBone(B.LeftArm, B.LeftForeArm, wp(h.lEl).sub(cShL));
+  aimBone(B.LeftForeArm, B.LeftHand, wp(h.lEl, 0, -.28, 0).sub(wp(h.lEl)));
+  aimBone(B.RightArm, B.RightForeArm, wp(h.rEl).sub(cShR));
+  aimBone(B.RightForeArm, B.RightHand, wp(h.rEl, 0, -.28, 0).sub(wp(h.rEl)));
+  aimBone(B.LeftUpLeg, B.LeftLeg, wp(h.lKn).sub(cHipL));
+  aimBone(B.LeftLeg, B.LeftFoot, wp(h.lKn, 0, -.45, 0).sub(wp(h.lKn)));
+  aimBone(B.RightUpLeg, B.RightLeg, wp(h.rKn).sub(cHipR));
+  aimBone(B.RightLeg, B.RightFoot, wp(h.rKn, 0, -.45, 0).sub(wp(h.rKn)));
+  // אצבעות סגורות סביב הידית
+  for (const n of ['RightHandIndex1', 'RightHandMiddle1', 'RightHandRing1', 'RightHandPinky1', 'RightHandIndex2', 'RightHandMiddle2', 'RightHandRing2', 'RightHandPinky2'])
+    if (B[n]) { B[n].rotateX(1.1); }
+  model.updateMatrixWorld(true);
+  // המחבט: הכיוון מהשלד השולט, המיקום מכף היד של הדמות
+  h.racket.getWorldQuaternion(rb.racket.quaternion);
+  rb.racket.position.copy(wp(h.racket)).add(wp(B.RightHand).sub(wp(h.rHand)));
+  rb.racket.visible = h.root.visible !== false && (h !== me || me.root.visible);
+  model.visible = rb.racket.visible;
+}
+function loadRealBodies() {
+  if (!window.OPPONENT_GLB_B64) return;
+  const bin = Uint8Array.from(atob(window.OPPONENT_GLB_B64), c => c.charCodeAt(0));
+  new GLTFLoader().parse(bin.buffer, '', g => {
+    attachRealBody(opp, g.scene, null);
+    attachRealBody(me, g.scene, null);
+  }, e => console.warn('model load failed, keeping simple body', e));
+}
+loadRealBodies();
+
+// מחבט "רפאים" שמראה לך את זווית המחבט שהמצלמה מזהה
+const ghost = makeRacket(.55); ghost.visible = true; scene.add(ghost);
+
+/* =========================================================
+   4. כדור ופיזיקה: כבידה, גרר אוויר, אפקט מגנוס, קפיצה עם חיכוך
+   ========================================================= */
+const ballMesh = new THREE.Mesh(new THREE.SphereGeometry(BALL.R * 1.15, 20, 14), new THREE.MeshStandardMaterial({ color: 0xd7f04a, roughness: .55, emissive: 0x222a00 }));
+ballMesh.castShadow = true; scene.add(ballMesh);
+const shadowBlob = new THREE.Mesh(new THREE.CircleGeometry(.06, 16), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .35, depthWrite: false }));
+shadowBlob.rotation.x = -Math.PI / 2; scene.add(shadowBlob);
+const TRAIL_N = 14;
+const trailGeo = new THREE.BufferGeometry(); trailGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRAIL_N * 3), 3));
+const trail = new THREE.Line(trailGeo, new THREE.LineBasicMaterial({ color: 0xeaff7a, transparent: true, opacity: .45 }));
+trail.frustumCulled = false; scene.add(trail);
+const trailPts = [];
+
+const ball = { p: new THREE.Vector3(0, -5, 0), v: new THREE.Vector3(), w: new THREE.Vector3(), active: false };
+const _a = new THREE.Vector3(), _t = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+function accel(v, w, out) {
+  const s = v.length();
+  out.set(0, -G, 0);
+  if (s > .01) {
+    out.addScaledVector(v, -BALL.KD * s);
+    const wm = w.length();
+    if (wm > .5) {
+      const CL = 1 / (2 + s / (BALL.R * wm));
+      const mag = .5 * BALL.RHO * BALL.A * CL * s * s / BALL.M;
+      _t.crossVectors(w, v); const l = _t.length();
+      if (l > 1e-6) out.addScaledVector(_t, mag / l);
+    }
+  }
+  return out;
+}
+function stepBall(b, dt, ev) {
+  const z0 = b.p.z;
+  accel(b.v, b.w, _a);
+  b.v.addScaledVector(_a, dt); b.p.addScaledVector(b.v, dt);
+  // רשת
+  if (z0 * b.p.z <= 0 && z0 !== b.p.z && Math.abs(b.p.x) < COURT.POST_X && b.p.y < netH(b.p.x) + BALL.R) {
+    b.p.z = z0 > 0 ? BALL.R : -BALL.R; b.v.z *= -.08; b.v.x *= .3; b.v.y *= .2; b.w.multiplyScalar(.1);
+    ev && ev('net', b.p);
+  }
+  // קפיצה: חלוקה לרכיב נורמלי וטנגנציאלי, ספין עליון "בועט" קדימה
+  if (b.p.y < BALL.R && b.v.y < 0) {
+    b.p.y = BALL.R;
+    const vy = -b.v.y;
+    b.v.y = vy * .73;
+    const hs = Math.hypot(b.v.x, b.v.z);
+    if (hs > .01) {
+      const dx = b.v.x / hs, dz = b.v.z / hs;
+      _t.set(dx, 0, dz).cross(UP).negate(); // כיוון ציר ספין עליון
+      const top = b.w.dot(_t);
+      const f = THREE.MathUtils.clamp(.74 + top * .0006, .6, .88);
+      b.v.x *= f; b.v.z *= f;
+    }
+    b.w.multiplyScalar(.45);
+    if (vy > .4) ev && ev('bounce', b.p);
+  }
+}
+function cloneBall(b) { return { p: b.p.clone(), v: b.v.clone(), w: b.w.clone() }; }
+// חיזוי: איפה הכדור ינחת בפעם הראשונה
+function predictLanding(b0, maxT = 4) {
+  const b = cloneBall(b0); let net = false, land = null;
+  for (let t = 0; t < maxT; t += DT) {
+    stepBall(b, DT, (e, p) => { if (e === 'net') net = true; else if (!land) land = { p: p.clone(), t }; });
+    if (land) break;
+  }
+  return { land, net };
+}
+// פותר חבטה: מוצא זווית שיגור שתנחית את הכדור במטרה
+function topspinAxis(dir) { return new THREE.Vector3().crossVectors(UP, new THREE.Vector3(dir.x, 0, dir.z).normalize()); }
+function solveShot(from, target, speed, spinRad) {
+  for (let tries = 0; tries < 5; tries++) {
+    const hd = new THREE.Vector3(target.x - from.x, 0, target.z - from.z); const dist = hd.length(); hd.normalize();
+    let lo = -.25, hi = .9, best = null;
+    for (let i = 0; i < 22; i++) {
+      const el = (lo + hi) / 2;
+      const v = hd.clone().multiplyScalar(Math.cos(el) * speed).addScaledVector(UP, Math.sin(el) * speed);
+      const w = topspinAxis(hd).multiplyScalar(spinRad);
+      const r = predictLanding({ p: from, v, w });
+      best = { v, w, net: r.net, land: r.land };
+      const d = r.land ? new THREE.Vector3(r.land.p.x - from.x, 0, r.land.p.z - from.z).dot(hd) : 0;
+      if (r.net || d < dist) lo = el; else hi = el;
+    }
+    if (!best.net) return best;
+    speed *= .88;
+  }
+  return null;
+}
+
+/* =========================================================
+   5. מעקב מצלמה: מיקום הגוף, מהירות פרק כף היד, זווית פני המחבט
+   ========================================================= */
+const video = document.getElementById('cam');
+const camCanvas = document.getElementById('camview'), cctx = camCanvas.getContext('2d');
+const tracker = {
+  on: false, pose: null, lastVT: -1, visible: false,
+  hipX: .5, torso: .28, face: { el: 0, yaw: 0 }, rawFace: { el: 0, yaw: 0 },
+  wrist: new THREE.Vector3(), wristPrev: null, wristV: new THREE.Vector3(), speed: 0, prevSpeed: 0, peak: 0, peakV: new THREE.Vector3(),
+  armed: true, lastSwing: 0, samples: [], landmarks: null,
+};
+const input = { px: 0, pz: PLAYER_BASE_Z, mouse: { x: 0, y: 0 }, keys: {}, swingQueue: [] };
+
+async function startCamera() {
+  const st = document.getElementById('camstatus');
+  try {
+    st.textContent = 'טוען מודל זיהוי גוף...';
+    const vision = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14');
+    const fs = await vision.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+    const make = delegate => vision.PoseLandmarker.createFromOptions(fs, {
+      baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task', delegate },
+      runningMode: 'VIDEO', numPoses: 1, minPoseDetectionConfidence: .5, minPosePresenceConfidence: .5, minTrackingConfidence: .5,
+    });
+    try { tracker.pose = await make('GPU'); } catch { tracker.pose = await make('CPU'); }
+    st.textContent = 'טוען מודל זיהוי יד (לזווית המחבט)...';
+    const makeHand = delegate => vision.HandLandmarker.createFromOptions(fs, {
+      baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', delegate },
+      runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: .4, minHandPresenceConfidence: .4, minTrackingConfidence: .4,
+    });
+    try { tracker.handLm = await makeHand('GPU'); } catch { try { tracker.handLm = await makeHand('CPU'); } catch (e) { console.warn('hand model failed', e); } }
+    st.textContent = 'מבקש גישה למצלמה...';
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } }, audio: false });
+    video.srcObject = stream; await video.play();
+    tracker.on = true;
+    const s = stream.getVideoTracks()[0].getSettings();
+    st.textContent = `מצלמה פעילה ${s.width}x${s.height} @ ${Math.round(s.frameRate || 30)}fps`;
+    document.getElementById('bCam').textContent = 'מצלמה פעילה';
+  } catch (e) {
+    console.error(e); st.textContent = 'שגיאה במצלמה: ' + e.message;
+  }
+}
+const toGame = l => new THREE.Vector3(-l.x, -l.y, l.z); // מערכת MediaPipe לעולם המשחק
+function trackFrame(now) {
+  if (!tracker.on || video.readyState < 2) return;
+  if (video.currentTime === tracker.lastVT) return;
+  const dtv = tracker.lastVT < 0 ? 1 / 30 : Math.max(video.currentTime - tracker.lastVT, 1 / 120);
+  tracker.lastVT = video.currentTime;
+  const res = tracker.pose.detectForVideo(video, now);
+  drawCam(res);
+  if (!res.landmarks || !res.landmarks.length) { tracker.visible = false; return; }
+  tracker.visible = true;
+  const L = res.landmarks[0], W = res.worldLandmarks[0];
+  tracker.landmarks = L;
+  // מיקום בחדר: מרכז האגן וגובה הגו (לא משתנה כשמסתובבים לחבטה)
+  const hipX = (L[23].x + L[24].x) / 2;
+  const asp = video.videoWidth / video.videoHeight;
+  const shM = { x: (L[11].x + L[12].x) / 2 * asp, y: (L[11].y + L[12].y) / 2 }, hpM = { x: hipX * asp, y: (L[23].y + L[24].y) / 2 };
+  const torso = Math.hypot(shM.x - hpM.x, shM.y - hpM.y);
+  tracker.hipX += (hipX - tracker.hipX) * .5;
+  tracker.torso += (torso - tracker.torso) * .35;
+  // ===== מודל המחבט: כיוון הידית, נורמל פני המחבט ומיקום ראש המחבט =====
+  const R = ui.hand() === 'R';
+  const iw = R ? 16 : 15, ie = R ? 14 : 13, ii = R ? 20 : 19, ip = R ? 18 : 17;
+  const wr = toGame(W[iw]), elb = toGame(W[ie]);
+  let palmN, handAxis, src = 'pose';
+  // אם יש זיהוי יד מדויק (21 נקודות) משתמשים בו. אחרת בנקודות היד של שלד הגוף
+  const hand = tracker.handLm ? pickHand(L[iw], now) : null;
+  if (hand) {
+    const H = hand.world.map(toGame);
+    // 0 = שורש כף היד, 5 = בסיס האצבע המורה, 17 = בסיס הזרת, 9 = בסיס האמה
+    palmN = new THREE.Vector3().crossVectors(H[5].clone().sub(H[0]), H[17].clone().sub(H[0]));
+    if (!R) palmN.negate();
+    handAxis = H[9].clone().sub(H[0]).normalize();
+    tracker.grip = gripCurl(H); src = 'hand';
+    tracker.handImg = hand.img;
+  } else {
+    const ix = toGame(W[ii]), pk = toGame(W[ip]);
+    palmN = new THREE.Vector3().crossVectors(ix.clone().sub(wr), pk.clone().sub(wr));
+    handAxis = ix.clone().add(pk).multiplyScalar(.5).sub(wr).normalize();
+    tracker.handImg = null;
+  }
+  palmN.normalize();
+  if (palmN.z > 0) palmN.negate(); // תמיד כלפי היריב
+  // ציר הידית: המשך האמה, מוטה לכיוון כף היד (באחיזה רגילה כ-30° בין האמה למחבט)
+  const fore = wr.clone().sub(elb).normalize();
+  const shaft = fore.clone().multiplyScalar(.55).add(handAxis.clone().multiplyScalar(.45));
+  shaft.addScaledVector(palmN, -shaft.dot(palmN)).normalize(); // ניצב לפני המחבט
+  const head = wr.clone().addScaledVector(shaft, .5); // מרכז ראש המחבט
+  tracker.racket = { normal: palmN.clone(), shaft: shaft.clone(), head: head.clone(), src };
+  const n = palmN;
+  const el = Math.asin(THREE.MathUtils.clamp(n.y, -1, 1)), yaw = Math.atan2(n.x, -n.z);
+  tracker.rawFace.el = el; tracker.rawFace.yaw = yaw;
+  tracker.face.el += (el - tracker.face.el) * .6; tracker.face.yaw += (yaw - tracker.face.yaw) * .6;
+  // מהירות ראש המחבט (מטר לשנייה, יחסית לאגן): כוללת את שבירת פרק היד
+  if (tracker.wristPrev) {
+    const v = head.clone().sub(tracker.wristPrev).divideScalar(dtv);
+    tracker.wristV.lerp(v, .7);
+  }
+  tracker.wristPrev = head.clone(); tracker.wrist.copy(wr);
+  const sp = tracker.wristV.length();
+  tracker.prevSpeed = tracker.speed; tracker.speed += (sp - tracker.speed) * .6;
+  tracker.samples.push({ t: now, hipX: tracker.hipX, torso: tracker.torso, el, yaw, sp: tracker.speed });
+  if (tracker.samples.length > 90) tracker.samples.shift();
+  // זיהוי חבטה: שיא מהירות מעל הסף
+  const th = calib.swingThresh;
+  if (tracker.speed > th) {
+    if (tracker.speed > tracker.peak) { tracker.peak = tracker.speed; tracker.peakV.copy(tracker.wristV); tracker.peakFace = { ...tracker.face }; }
+    if (tracker.armed && tracker.speed < tracker.prevSpeed && now - tracker.lastSwing > 450) {
+      tracker.armed = false; tracker.lastSwing = now;
+      input.swingQueue.push({ t: now, speed: tracker.peak, dir: tracker.peakV.clone().normalize(), vy: tracker.peakV.y, face: tracker.peakFace || { ...tracker.face }, src: 'cam' });
+    }
+  } else if (tracker.speed < th * .55) { tracker.armed = true; tracker.peak = 0; }
+  // מיקום בעולם
+  const lat = (calib.hipX - tracker.hipX) * .5 / Math.max(tracker.torso, .05);
+  const dist = calib.d0 * calib.torso / Math.max(tracker.torso, .05);
+  input.px = THREE.MathUtils.clamp(lat * calib.gainX, -7, 7);
+  input.pz = THREE.MathUtils.clamp(PLAYER_BASE_Z + (dist - calib.d0) * calib.gainZ, 3, 17);
+}
+// בוחר את היד הקרובה לפרק כף היד הדומיננטי בשלד הגוף
+function pickHand(wristImg, now) {
+  const r = tracker.handLm.detectForVideo(video, now);
+  if (!r.landmarks || !r.landmarks.length) return null;
+  let best = -1, bd = 1e9;
+  r.landmarks.forEach((lm, i) => { const d = Math.hypot(lm[0].x - wristImg.x, lm[0].y - wristImg.y); if (d < bd) { bd = d; best = i; } });
+  if (bd > .12) return null;
+  return { img: r.landmarks[best], world: r.worldLandmarks[best] };
+}
+// כמה חזק האצבעות סגורות על הידית (0 = פתוח, 1 = אגרוף)
+function gripCurl(H) {
+  let c = 0; for (const [m, t] of [[5, 8], [9, 12], [13, 16], [17, 20]]) c += 1 - Math.min(H[t].distanceTo(H[0]) / (H[m].distanceTo(H[0]) * 2.1), 1);
+  return THREE.MathUtils.clamp(c / 4 * 1.6, 0, 1);
+}
+const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28], [16, 20], [16, 18], [15, 19], [15, 17]];
+function drawCam(res) {
+  const w = camCanvas.width, h = camCanvas.height;
+  cctx.save(); cctx.translate(w, 0); cctx.scale(-1, 1); // תצוגת מראה, נוחה לעין
+  cctx.drawImage(video, 0, 0, w, h);
+  if (res.landmarks && res.landmarks[0]) {
+    const L = res.landmarks[0];
+    cctx.strokeStyle = '#7CFF9B'; cctx.lineWidth = 2;
+    for (const [a, b] of BONES) { cctx.beginPath(); cctx.moveTo(L[a].x * w, L[a].y * h); cctx.lineTo(L[b].x * w, L[b].y * h); cctx.stroke(); }
+    const wi = ui.hand() === 'R' ? 16 : 15;
+    cctx.fillStyle = '#FFD36E'; cctx.beginPath(); cctx.arc(L[wi].x * w, L[wi].y * h, 6, 0, 7); cctx.fill();
+    // המחבט כפי שהמערכת מבינה אותו: ידית וראש
+    const rk = tracker.racket;
+    if (rk) {
+      const sc = Math.hypot(L[11].x - L[12].x, L[11].y - L[12].y) * w * 1.6; // סרגל לפי רוחב הכתפיים
+      const x0 = L[wi].x * w, y0 = L[wi].y * h;
+      const hx = x0 - rk.shaft.x * sc, hy = y0 - rk.shaft.y * sc; // מערכת המשחק הפוכה בצירים x,y ביחס לתמונה
+      cctx.strokeStyle = rk.src === 'hand' ? '#FFD36E' : '#ff9b6e'; cctx.lineWidth = 4;
+      cctx.beginPath(); cctx.moveTo(x0, y0); cctx.lineTo(x0 + (hx - x0) * .55, y0 + (hy - y0) * .55); cctx.stroke();
+      const ang = Math.atan2(hy - y0, hx - x0), open = Math.max(.15, Math.abs(rk.normal.z));
+      cctx.lineWidth = 3; cctx.beginPath(); cctx.ellipse(x0 + (hx - x0) * .8, y0 + (hy - y0) * .8, sc * .25, sc * .2 * open + 2, ang, 0, 7); cctx.stroke();
+    }
+    if (tracker.handImg) { cctx.fillStyle = '#7cc7ff'; for (const p of tracker.handImg) { cctx.beginPath(); cctx.arc(p.x * w, p.y * h, 2.2, 0, 7); cctx.fill(); } }
+  }
+  cctx.restore();
+}
+
+// מצב עכבר ומקלדת לבדיקה בלי מצלמה
+addEventListener('keydown', e => { input.keys[e.code] = true; if (e.code === 'Space') mouseSwing(); if (e.code === 'KeyH') document.body.classList.toggle('hide-ui'); });
+addEventListener('keyup', e => input.keys[e.code] = false);
+addEventListener('mousemove', e => { input.mouse.x = e.clientX / innerWidth * 2 - 1; input.mouse.y = e.clientY / innerHeight * 2 - 1; });
+canvas.addEventListener('mousedown', mouseSwing);
+function mouseFace() { return { el: -input.mouse.y * .45 + .05, yaw: input.mouse.x * .5 }; }
+function mouseSwing() {
+  if (tracker.on && tracker.visible) return;
+  input.swingQueue.push({ t: performance.now(), speed: 9, dir: new THREE.Vector3(0, .35, -1).normalize(), vy: 3.2, face: mouseFace(), src: 'mouse', rel: true });
+}
+
+/* =========================================================
+   6. לוגיקת משחק
+   ========================================================= */
+const game = {
+  mode: 'idle', phase: 'wait', timer: 1.5, time: 0,
+  rally: { lastHitter: null, bounces: 0, net: false, shot: null, hits: 0 },
+  score: { me: 0, opp: 0, gMe: 0, gOpp: 0 },
+  stats: { feeds: 0, hits: 0, inn: 0, speedSum: 0, tiltAbs: 0, timingAbs: 0 },
+  feedSide: 1, view: 'fp',
+};
+const TP = ['0', '15', '30', '40', 'AD'];
+function scoreText() {
+  const s = game.score;
+  if (game.mode === 'training') return `אימון | ${game.stats.inn}/${game.stats.hits} בפנים<small>חבטות שנשלחו: ${game.stats.feeds}</small>`;
+  let a, b;
+  if (s.me >= 3 && s.opp >= 3) { a = s.me === s.opp ? '40' : s.me > s.opp ? 'AD' : '40'; b = s.me === s.opp ? '40' : s.opp > s.me ? 'AD' : '40'; }
+  else { a = TP[s.me]; b = TP[s.opp]; }
+  return `אתה ${a} : ${b} יריב<small>משחקונים ${s.gMe} : ${s.gOpp} | רמה: ${ui.level().name}</small>`;
+}
+function award(winner) {
+  const s = game.score;
+  if (winner === 'me') s.me++; else s.opp++;
+  if ((s.me >= 4 || s.opp >= 4) && Math.abs(s.me - s.opp) >= 2) { if (s.me > s.opp) s.gMe++; else s.gOpp++; s.me = s.opp = 0; banner(winner === 'me' ? 'משחקון שלך!' : 'משחקון ליריב'); }
+}
+let bannerT = 0;
+function banner(t, cls = '') { const b = document.getElementById('banner'); b.textContent = t; b.className = cls; b.style.opacity = 1; bannerT = 1.3; }
+
+function playerContactPoint() { return new THREE.Vector3(input.px, 1, input.pz - .8); }
+
+function endPoint(loser, reason) {
+  if (game.phase !== 'live') return;
+  game.phase = 'point'; game.timer = 1.8;
+  const winner = loser === 'me' ? 'opp' : 'me';
+  const txt = { out: 'אאוט', net: 'רשת', double: 'שתי קפיצות', miss: 'פספוס', winner: 'ווינר!' }[reason] || '';
+  if (game.mode === 'match') { award(winner); banner(winner === 'me' ? `נקודה שלך ${txt ? '· ' + txt : ''}` : `נקודה ליריב ${txt ? '· ' + txt : ''}`, winner === 'me' ? 'good' : 'bad'); }
+  else if (game.mode === 'training') banner(txt || '', reason === 'winner' ? 'good' : 'mid');
+  // משוב לחבטה האחרונה שלך
+  const sh = game.rally.shot;
+  if (sh && !sh.judged && game.rally.lastHitter === 'me') { sh.judged = true; sh.result = reason === 'net' ? 'net' : reason === 'out' ? sh.outKind || 'long' : 'in'; showFeedback(sh); }
+  updateScore();
+}
+function onBallEvent(e, p) {
+  if (e === 'bounce') sfx('bounce', p);
+  if (game.phase !== 'live') return;
+  const r = game.rally;
+  if (e === 'net') { r.net = true; sfx('net', p); return; }
+  if (e !== 'bounce') return;
+  const side = p.z < 0 ? 'opp' : 'me';
+  const receiver = r.lastHitter === 'me' ? 'opp' : 'me';
+  if (r.bounces === 0) {
+    const inside = Math.abs(p.x) <= COURT.HALF_W + BALL.R && Math.abs(p.z) <= COURT.HALF_L + BALL.R;
+    if (side !== receiver) { endPoint(r.lastHitter, r.net ? 'net' : 'out'); return; }
+    if (!inside) {
+      if (r.shot && r.lastHitter === 'me') r.shot.outKind = Math.abs(p.z) > COURT.HALF_L ? 'long' : 'wide';
+      endPoint(r.lastHitter, 'out'); return;
+    }
+    r.bounces = 1;
+    if (r.lastHitter === 'me' && r.shot && !r.shot.judged) { r.shot.judged = true; r.shot.result = 'in'; game.stats.inn++; showFeedback(r.shot); }
+  } else {
+    endPoint(receiver, r.lastHitter === 'me' ? 'winner' : 'double');
+  }
+}
+
+// היריב חובט (או מכונת כדורים באימון)
+function oppHit(fromP, isFeed) {
+  const lv = ui.level();
+  let target, speed, spin;
+  if (game.mode === 'training') {
+    const pat = document.getElementById('sTrainPat').value;
+    let side = pat === 'fh' ? 1 : pat === 'bh' ? -1 : pat === 'run' ? (game.feedSide *= -1) * 2.2 : (game.feedSide *= -1);
+    if (ui.hand() === 'L') side = -side;
+    const off = pat === 'run' ? side : side * 1.3;
+    target = new THREE.Vector3(THREE.MathUtils.clamp(input.px + off, -3.6, 3.6), 0, 7.5 + Math.random() * 1.5);
+    speed = 13 + lv.oppSpeed * .35; spin = 120;
+    game.stats.feeds++;
+  } else {
+    const err = lv.oppErr;
+    const aimX = (Math.random() < .5 ? -1 : 1) * (1.5 + Math.random() * 2.2);
+    target = new THREE.Vector3(THREE.MathUtils.clamp(aimX + (Math.random() - .5) * err, -4.3, 4.3), 0, THREE.MathUtils.clamp(8.5 + (Math.random() - .3) * 3 * err, 5, 12.2));
+    speed = lv.oppSpeed * (isFeed ? .75 : (.85 + Math.random() * .3)); spin = 150 + Math.random() * 150;
+  }
+  const sol = solveShot(fromP, target, speed, spin);
+  if (!sol) return false;
+  ball.p.copy(fromP); ball.v.copy(sol.v); ball.w.copy(sol.w); ball.active = true;
+  Object.assign(game.rally, { lastHitter: 'opp', bounces: 0, net: false });
+  sfx('hit', fromP, .8);
+  me.anim.bounce = 1; // ספליט סטפ
+  return true;
+}
+function startFeed() {
+  game.phase = 'feed';
+  const startX = game.mode === 'training' ? 0 : (Math.random() - .5) * 3;
+  oppState.target.set(startX, 0, -PLAYER_BASE_Z);
+  opp.root.position.set(startX, 0, -PLAYER_BASE_Z);
+  game.rally = { lastHitter: null, bounces: 0, net: false, shot: null, hits: 0 };
+  oppState.plan = null;
+  const type = 'fh';
+  startSwing(opp, type, .8, () => {
+    const p = opp.root.position.clone().add(new THREE.Vector3(-.65, 1.0, .5));
+    game.phase = 'live';
+    oppHit(p, true);
+  });
+}
+// תכנון תנועה של היריב לכדור שלך
+function planOpp() {
+  const b = cloneBall(ball); let bounced = false, plan = null;
+  for (let t = 0; t < 4; t += DT) {
+    let bp = null;
+    stepBall(b, DT, (e, p) => { if (e === 'bounce') bp = p.clone(); });
+    if (bp) {
+      const inside = bp.z < 0 && Math.abs(bp.x) <= COURT.HALF_W + .05 && bp.z >= -COURT.HALF_L - .05;
+      if (!bounced && !inside) return null; // אאוט, היריב נותן לו לעבור
+      bounced = true;
+    }
+    if (bounced && ((b.v.y < 0 && b.p.y < 1.05 && b.p.y > .3) || b.p.z < -COURT.HALF_L - 2.2)) { plan = { p: b.p.clone(), t }; break; }
+  }
+  if (!plan) return null;
+  const fh = plan.p.x <= opp.root.position.x + .3;
+  plan.fh = fh;
+  plan.stand = new THREE.Vector3(plan.p.x + (fh ? .7 : -.7), 0, plan.p.z - .45);
+  plan.hitAt = game.time + plan.t; plan.started = false;
+  return plan;
+}
+
+// החבטה שלך
+const fbBody = document.getElementById('fbBody'), fbTip = document.getElementById('fbTip');
+function playerSwing(sw) {
+  const lv = ui.level();
+  const R = ui.hand() === 'R';
+  const lat = sw.src === 'cam' ? calib.latency : 0;
+  // איפה היה הכדור ברגע האמיתי של החבטה (פיצוי על השהיית המצלמה)
+  const bz = ball.p.z - ball.v.z * lat, bx = ball.p.x - ball.v.x * lat;
+  const fhSide = (bx - input.px) * (R ? 1 : -1) >= 0;
+  // אנימציית הדמות שלך
+  startSwing(me, fhSide === R ? 'fh' : 'bh', .55, null);
+  const idealZ = input.pz - .8;
+  const zoneBack = idealZ - 1.4 - lv.window, zoneFront = idealZ + 1.2 + lv.window * .5;
+  const reach = 1.55 + lv.reach;
+  const incoming = ball.active && ball.v.z > 0 && game.phase === 'live' && game.rally.lastHitter !== 'me';
+  const timing = incoming && ball.v.z > .1 ? (idealZ - bz) / ball.v.z : 0; // חיובי = מוקדם
+  if (!incoming || bz < zoneBack || bz > zoneFront || Math.abs(bx - input.px) > reach || ball.p.y > 2.6) {
+    if (incoming && game.phase === 'live') {
+      const msg = bz < zoneBack ? `מוקדם מדי ב-${Math.round(timing * 1000)} מילישניות` : bz > zoneFront ? `מאוחר מדי ב-${Math.round(-timing * 1000)} מילישניות` : 'רחוק מדי מהכדור. זוז אליו';
+      fbTip.innerHTML = `<span class="bad">החטאה:</span> ${msg}`;
+    }
+    return;
+  }
+  // זווית פני המחבט ביחס לכיול
+  let tilt, yawRel;
+  if (sw.rel) { tilt = sw.face.el; yawRel = sw.face.yaw; }
+  else { tilt = sw.face.el - (fhSide ? calib.fhEl : calib.bhEl); yawRel = sw.face.yaw - (fhSide ? calib.fhYaw : calib.bhYaw); }
+  // תזמון: מוקדם בפורהנד = אלכסון, מאוחר = מחוץ לגוף
+  const tSign = (fhSide ? -1 : 1) * (R ? 1 : -1);
+  const swingYaw = Math.atan2(sw.dir.x, -Math.min(sw.dir.z, -.2)); // כיוון התנופה: קדימה, ימינה או שמאלה
+  const yaw = THREE.MathUtils.clamp(yawRel * .75 + swingYaw * .25 + tSign * timing * 2.2, -.7, .7);
+  const swingUp = THREE.MathUtils.clamp(sw.dir.y, -.6, .9);
+  const el = .22 + tilt + swingUp * .22;
+  const racketHead = sw.src === 'cam' ? sw.speed * 1.15 : sw.speed * 1.75; // במצלמה: מהירות ראש המחבט המשוערת
+  const inSpeed = ball.v.length();
+  const speed = THREE.MathUtils.clamp(racketHead * 1.15 + inSpeed * .18, 8, 52);
+  const spin = THREE.MathUtils.clamp(sw.vy * 30 - tilt * 120, -120, 380);
+  const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(el), Math.sin(el), -Math.cos(yaw) * Math.cos(el));
+  let v = dir.multiplyScalar(speed);
+  let w = topspinAxis(dir).multiplyScalar(spin);
+  // עזרה לפי רמה: מערבבים עם חבטה "אידיאלית" לאותו כיוון
+  if (lv.assist > 0) {
+    const r = predictLanding({ p: ball.p, v, w });
+    let tx = r.land ? r.land.p.x : ball.p.x + Math.sin(yaw) * 20, tz = r.land ? r.land.p.z : -8;
+    const tgt = new THREE.Vector3(THREE.MathUtils.clamp(tx, -3.7, 3.7), 0, THREE.MathUtils.clamp(tz, -11.2, -5));
+    const ideal = solveShot(ball.p, tgt, speed, Math.max(spin, 150));
+    if (ideal) { v.lerp(ideal.v, lv.assist); w.lerp(ideal.w, lv.assist); }
+  }
+  ball.v.copy(v); ball.w.copy(w);
+  Object.assign(game.rally, { lastHitter: 'me', bounces: 0, net: false });
+  game.rally.hits++;
+  const shot = { tiltDeg: tilt * 57.3, yawDeg: yawRel * 57.3, timingMs: timing * 1000, racketKmh: racketHead * 3.6, ballKmh: v.length() * 3.6, rpm: w.length() * 9.55, fh: fhSide, judged: false };
+  game.rally.shot = shot;
+  game.stats.hits++; game.stats.speedSum += shot.ballKmh; game.stats.tiltAbs += Math.abs(shot.tiltDeg); game.stats.timingAbs += Math.abs(shot.timingMs);
+  sfx('hit', ball.p, Math.min(speed / 30, 1.3));
+  showFeedback(shot);
+  oppState.plan = game.mode === 'match' ? planOpp() : null;
+  updateStats();
+}
+function showFeedback(s) {
+  const c = (v, a, b) => Math.abs(v) <= a ? 'good' : Math.abs(v) <= b ? 'mid' : 'bad';
+  const tiltTxt = s.tiltDeg > 0 ? `פתוח ${s.tiltDeg.toFixed(0)}°` : `סגור ${(-s.tiltDeg).toFixed(0)}°`;
+  const tmTxt = Math.abs(s.timingMs) < 15 ? 'מושלם' : s.timingMs > 0 ? `מוקדם ${s.timingMs.toFixed(0)}ms` : `מאוחר ${(-s.timingMs).toFixed(0)}ms`;
+  const res = { in: '<span class="good">בפנים ✓</span>', net: '<span class="bad">רשת</span>', long: '<span class="bad">אאוט ארוך</span>', wide: '<span class="bad">אאוט לצד</span>' }[s.result] || '<span class="mid">בדרך...</span>';
+  fbBody.innerHTML = `
+    ${s.fh ? 'פורהנד' : 'בקהנד'} · תוצאה: ${res}<br>
+    זווית פני מחבט: <span class="${c(s.tiltDeg, 4, 9)}">${tiltTxt}</span><br>
+    כיוון מחבט: ${s.yawDeg > 0 ? 'ימינה' : 'שמאלה'} ${Math.abs(s.yawDeg).toFixed(0)}°<br>
+    תזמון: <span class="${c(s.timingMs, 30, 70)}">${tmTxt}</span><br>
+    מהירות ראש מחבט: ${s.racketKmh.toFixed(0)} קמ"ש · כדור: ${s.ballKmh.toFixed(0)} קמ"ש<br>
+    ספין: ${s.rpm.toFixed(0)} סל"ד`;
+  let tip = '';
+  if (s.result === 'net') tip = s.tiltDeg < -3 ? `המחבט היה סגור ב-${(-s.tiltDeg).toFixed(0)}°. פתח מעט את פני המחבט.` : 'הכדור יצא נמוך. חבוט יותר מלמטה למעלה.';
+  else if (s.result === 'long') tip = s.tiltDeg > 4 ? `המחבט היה פתוח ב-${s.tiltDeg.toFixed(0)}°. סגור מעט את פני המחבט.` : 'חזק מדי ושטוח מדי. הוסף ספין עליון: מלמטה למעלה.';
+  else if (s.result === 'wide') tip = Math.abs(s.timingMs) > 40 ? (s.timingMs > 0 ? 'פגשת מוקדם מדי, הכדור ברח לאלכסון. חכה לכדור.' : 'פגשת מאוחר, הכדור נדחף החוצה. פגוש מול הגוף.') : 'פני המחבט הופנו הצידה. כוון אל מרכז המגרש.';
+  else if (s.result === 'in') tip = Math.abs(s.timingMs) < 40 && Math.abs(s.tiltDeg) < 6 ? 'חבטה נקייה! תזמון וזווית מצוינים.' : 'בפנים. ' + (Math.abs(s.timingMs) >= 40 ? 'שפר תזמון.' : 'שפר את זווית המחבט.');
+  if (tip) fbTip.textContent = tip;
+}
+function updateScore() { document.getElementById('score').innerHTML = scoreText(); }
+function updateStats() {
+  const el = document.getElementById('stats'); const s = game.stats;
+  if (game.mode !== 'training' || !s.hits) { el.style.display = 'none'; return; }
+  el.style.display = 'block';
+  el.innerHTML = `<b>סטטיסטיקת אימון</b><br>חבטות: ${s.hits} · בפנים: ${s.inn} (${Math.round(100 * s.inn / s.hits)}%)<br>
+    מהירות ממוצעת: ${(s.speedSum / s.hits).toFixed(0)} קמ"ש<br>סטיית זווית ממוצעת: ${(s.tiltAbs / s.hits).toFixed(1)}°<br>סטיית תזמון ממוצעת: ${(s.timingAbs / s.hits).toFixed(0)}ms`;
+}
+
+/* =========================================================
+   7. כיול: לומדים את הגוף, המרחק והמחבט שלך
+   ========================================================= */
+const ov = document.getElementById('overlay'), ovText = document.getElementById('ovText'), ovCount = document.getElementById('ovCount');
+const CAL_STEPS = [
+  { t: 'עמוד במרכז האזור, פנים למסך, גוף זקוף', dur: 4, done: avg => { calib.hipX = avg.hipX; calib.torso = avg.torso; } },
+  { t: 'צעד צעד אחד גדול אחורה (כ-60 ס"מ) ועמוד', dur: 4, done: avg => { const r = calib.torso / avg.torso; if (r > 1.03) calib.d0 = THREE.MathUtils.clamp(.6 / (r - 1), 1.5, 6); } },
+  { t: 'חזור למרכז. פורהנד: החזק את המחבט בגובה המותן, פני המחבט ישר אל המסך', dur: 5, done: avg => { calib.fhEl = avg.el; calib.fhYaw = avg.yaw; } },
+  { t: 'בקהנד: אותו דבר בצד השני, פני המחבט ישר אל המסך', dur: 5, done: avg => { calib.bhEl = avg.el; calib.bhYaw = avg.yaw; } },
+  { t: 'בצע 3 חבטות אוויר מלאות במהירות רגילה', dur: 7, swings: true },
+];
+const calState = { step: -1, t: 0, peaks: [] };
+function startCalib() {
+  if (!tracker.on) { alertBox('כדי לכייל צריך להפעיל מצלמה. לחץ "הפעל מצלמה".'); return; }
+  game.mode = 'calib'; ball.active = false; calState.step = 0; calState.t = CAL_STEPS[0].dur; calState.peaks = [];
+  ov.style.display = 'flex';
+}
+function alertBox(t) { fbTip.textContent = t; }
+function calibTick(dt) {
+  const st = CAL_STEPS[calState.step];
+  calState.t -= dt;
+  ovText.textContent = `שלב ${calState.step + 1}/${CAL_STEPS.length}: ${st.t}`;
+  ovCount.textContent = tracker.visible ? Math.ceil(Math.max(calState.t, 0)) : 'לא רואה אותך';
+  if (!tracker.visible) { calState.t = Math.max(calState.t, 1.5); return; }
+  if (st.swings && tracker.speed > 1.2 && tracker.speed < tracker.prevSpeed && tracker.prevSpeed > 1.2 && (!calState.lastPk || performance.now() - calState.lastPk > 500)) {
+    calState.peaks.push(tracker.prevSpeed); calState.lastPk = performance.now();
+    ovCount.textContent = `${calState.peaks.length}/3`;
+  }
+  if (calState.t <= 0 || (st.swings && calState.peaks.length >= 3)) {
+    const now = performance.now();
+    const rec = tracker.samples.filter(s => now - s.t < 700);
+    const avg = { hipX: 0, torso: 0, el: 0, yaw: 0 };
+    for (const s of rec) { avg.hipX += s.hipX; avg.torso += s.torso; avg.el += s.el; avg.yaw += s.yaw; }
+    for (const k in avg) avg[k] /= Math.max(rec.length, 1);
+    if (st.done) st.done(avg);
+    if (st.swings && calState.peaks.length) {
+      const top = calState.peaks.sort((a, b) => b - a).slice(0, 3);
+      calib.swingThresh = THREE.MathUtils.clamp(top.reduce((a, b) => a + b) / top.length * .45, 1.2, 6);
+    }
+    calState.step++;
+    if (calState.step >= CAL_STEPS.length) {
+      saveCalib(); ov.style.display = 'none'; game.mode = 'idle';
+      fbTip.textContent = `כיול נשמר. מרחק ממצלמה: ${calib.d0.toFixed(1)} מ', סף חבטה: ${calib.swingThresh.toFixed(1)} מ'/ש. עכשיו לחץ "אימון".`;
+    } else calState.t = CAL_STEPS[calState.step].dur;
+  }
+}
+
+/* =========================================================
+   8. סאונד קצר (Web Audio, בלי קבצים)
+   ========================================================= */
+let actx = null;
+function sfx(kind, p, vol = 1) {
+  try {
+    actx = actx || new AudioContext();
+    const t = actx.currentTime;
+    const dist = p ? p.distanceTo(camera.position) : 5;
+    const g = actx.createGain(); g.gain.value = Math.min(1, 3 / (1 + dist * .25)) * vol * .6; g.connect(actx.destination);
+    const len = kind === 'hit' ? .07 : .04;
+    const buf = actx.createBuffer(1, actx.sampleRate * len, actx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (d.length * (kind === 'hit' ? .18 : .25)));
+    const src = actx.createBufferSource(); src.buffer = buf;
+    const f = actx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = kind === 'hit' ? 1400 : kind === 'net' ? 300 : 700; f.Q.value = 1.2;
+    src.connect(f); f.connect(g); src.start(t);
+  } catch { }
+}
+
+/* =========================================================
+   9. כפתורים
+   ========================================================= */
+document.getElementById('bCam').onclick = startCamera;
+document.getElementById('bCalib').onclick = startCalib;
+document.getElementById('bTrain').onclick = () => { game.mode = 'training'; game.stats = { feeds: 0, hits: 0, inn: 0, speedSum: 0, tiltAbs: 0, timingAbs: 0 }; game.phase = 'point'; game.timer = 1; updateScore(); };
+document.getElementById('bMatch').onclick = () => { game.mode = 'match'; game.score = { me: 0, opp: 0, gMe: 0, gOpp: 0 }; game.phase = 'point'; game.timer = 1; updateScore(); updateStats(); };
+document.getElementById('bView').onclick = e => { game.view = game.view === 'fp' ? 'tp' : 'fp'; e.target.textContent = game.view === 'fp' ? 'מבט: גוף ראשון' : 'מבט: מאחור'; };
+document.getElementById('bFull').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+
+/* =========================================================
+   10. לולאה ראשית
+   ========================================================= */
+let last = performance.now(), acc = 0;
+const camPos = new THREE.Vector3(0, 1.65, PLAYER_BASE_Z + .8), camLook = new THREE.Vector3();
+const smoothP = { x: 0, z: PLAYER_BASE_Z };
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min((now - last) / 1000, .05); last = now;
+  trackFrame(now);
+
+  // תנועה במקלדת כשאין מצלמה
+  if (!(tracker.on && tracker.visible)) {
+    const k = input.keys, s = 5 * dt;
+    if (k.KeyA || k.ArrowLeft) input.px -= s; if (k.KeyD || k.ArrowRight) input.px += s;
+    if (k.KeyW || k.ArrowUp) input.pz -= s; if (k.KeyS || k.ArrowDown) input.pz += s;
+    input.px = THREE.MathUtils.clamp(input.px, -7, 7); input.pz = THREE.MathUtils.clamp(input.pz, 3, 17);
+  }
+  const pvx = (input.px - smoothP.x) / Math.max(dt, 1e-3);
+  smoothP.x += (input.px - smoothP.x) * Math.min(1, dt * 14); smoothP.z += (input.pz - smoothP.z) * Math.min(1, dt * 14);
+
+  if (game.mode === 'calib') calibTick(dt);
+
+  // חבטות שזוהו
+  while (input.swingQueue.length) { const sw = input.swingQueue.shift(); if (game.mode === 'training' || game.mode === 'match') playerSwing(sw); else startSwing(me, 'fh', .55, null); }
+
+  // פיזיקה בצעדים קבועים
+  acc += dt;
+  while (acc >= DT) {
+    acc -= DT; game.time += DT;
+    if (ball.active) stepBall(ball, DT, onBallEvent);
+    // היריב: חבטה בזמן המתוכנן
+    const pl = oppState.plan;
+    if (pl && game.phase === 'live' && game.rally.lastHitter === 'me') {
+      if (!pl.started && game.time >= pl.hitAt - .35) {
+        pl.started = true;
+        startSwing(opp, pl.fh ? 'fh' : 'bh', .7, null);
+      }
+      if (game.time >= pl.hitAt) {
+        const reachD = Math.hypot(opp.root.position.x - pl.stand.x, opp.root.position.z - pl.stand.z);
+        oppState.plan = null;
+        if (reachD < ui.level().oppReach) { oppHit(ball.p.clone(), false); }
+      }
+    }
+  }
+  // בדיקות סיום נקודה
+  if (game.phase === 'live' && ball.active) {
+    const b = ball.p;
+    if (Math.abs(b.z) > 24 || Math.abs(b.x) > 14 || (b.y <= BALL.R + .001 && ball.v.length() < .6)) {
+      const r = game.rally; endPoint(r.bounces === 0 ? r.lastHitter : (r.lastHitter === 'me' ? 'opp' : 'me'), r.bounces === 0 ? 'out' : (r.lastHitter === 'me' ? 'winner' : 'miss'));
+    }
+  }
+  if ((game.mode === 'training' || game.mode === 'match') && game.phase === 'point') {
+    game.timer -= dt;
+    if (game.timer <= 0) startFeed();
+  }
+
+  // תנועת היריב
+  {
+    const pl = oppState.plan, lv = ui.level();
+    const tgt = pl ? pl.stand : (game.phase === 'live' && game.rally.lastHitter === 'opp' ? new THREE.Vector3(THREE.MathUtils.clamp(opp.root.position.x * .4, -2, 2), 0, -PLAYER_BASE_Z - .3) : oppState.target);
+    const d = new THREE.Vector3(tgt.x - opp.root.position.x, 0, tgt.z - opp.root.position.z);
+    const dist = d.length(); const maxS = lv.oppRun;
+    const want = dist > .03 ? d.normalize().multiplyScalar(Math.min(maxS, dist * 6)) : d.set(0, 0, 0);
+    oppState.vel.lerp(want, Math.min(1, dt * 7));
+    opp.root.position.addScaledVector(oppState.vel, dt);
+    opp.anim.speed = oppState.vel.length();
+    const face = opp.anim.speed > 2.5 && opp.anim.swing < 0 ? Math.atan2(oppState.vel.x, oppState.vel.z) * .35 : 0;
+    opp.root.rotation.y += (face - opp.root.rotation.y) * Math.min(1, dt * 8);
+    if (game.phase === 'live' && game.rally.lastHitter === 'me' && opp.anim.bounce <= 0 && game.rally.hits && !opp._split) { opp.anim.bounce = 1; opp._split = true; }
+    if (game.rally.lastHitter === 'opp') opp._split = false;
+  }
+  animateHuman(opp, dt);
+  me.root.position.set(smoothP.x, 0, smoothP.z);
+  me.anim.speed = Math.min(Math.abs(pvx), 6);
+  animateHuman(me, dt);
+  for (const rb of realBodies) retarget(rb);
+
+  // הכדור, הצל והשובל
+  ballMesh.visible = ball.active; shadowBlob.visible = ball.active; trail.visible = ball.active;
+  if (ball.active) {
+    ballMesh.position.copy(ball.p);
+    shadowBlob.position.set(ball.p.x, .006, ball.p.z);
+    const sc = 1 + ball.p.y * .25; shadowBlob.scale.set(sc, sc, sc); shadowBlob.material.opacity = .4 / sc;
+    trailPts.unshift(ball.p.clone()); if (trailPts.length > TRAIL_N) trailPts.pop();
+    const arr = trailGeo.attributes.position.array;
+    for (let i = 0; i < TRAIL_N; i++) { const q = trailPts[Math.min(i, trailPts.length - 1)]; arr[i * 3] = q.x; arr[i * 3 + 1] = q.y; arr[i * 3 + 2] = q.z; }
+    trailGeo.attributes.position.needsUpdate = true;
+  }
+
+  // מצלמה: העיניים שלך בתוך המגרש
+  if (game.view === 'fp') {
+    me.root.visible = false;
+    camPos.lerp(new THREE.Vector3(smoothP.x, 1.65, smoothP.z + .8), Math.min(1, dt * 12));
+    camLook.set(smoothP.x * .55, 1.0, -COURT.HALF_L);
+  } else {
+    me.root.visible = true;
+    camPos.lerp(new THREE.Vector3(smoothP.x * .8, 3.2, smoothP.z + 5.5), Math.min(1, dt * 6));
+    camLook.set(smoothP.x * .4, .6, -4);
+  }
+  camera.position.copy(camPos); camera.lookAt(camLook);
+  if (window.__camOverride) { camera.position.copy(window.__camOverride.pos); camera.lookAt(window.__camOverride.look); }
+
+  // מחבט רפאים: מראה את הזווית שזוהתה
+  {
+    const f = tracker.on && tracker.visible ? tracker.face : mouseFace();
+    const fh = !ball.active || (ball.p.x - smoothP.x) * (ui.hand() === 'R' ? 1 : -1) >= 0;
+    const tilt = tracker.on && tracker.visible ? f.el - (fh ? calib.fhEl : calib.bhEl) : f.el;
+    const yaw = tracker.on && tracker.visible ? f.yaw - (fh ? calib.fhYaw : calib.bhYaw) : f.yaw;
+    const side = (fh ? 1 : -1) * (ui.hand() === 'R' ? 1 : -1);
+    ghost.visible = game.view === 'fp';
+    ghost.position.set(camPos.x + side * .42, camPos.y - .38, camPos.z - .95);
+    // ראש המחבט למעלה, פני המחבט אל היריב, ואז הטיה וכיוון שזוהו
+    ghost.quaternion.setFromEuler(new THREE.Euler(0, -yaw, 0))
+      .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt, 0, 0)))
+      .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI, 0, -side * .35)));
+  }
+
+  if (bannerT > 0) { bannerT -= dt; if (bannerT <= 0) document.getElementById('banner').style.opacity = 0; }
+  renderer.render(scene, camera);
+}
+updateScore();
+requestAnimationFrame(loop);
+
+// חשיפה לבדיקות אוטומטיות
+window.__tennis = { ball, game, solveShot, predictLanding, stepBall, input, oppState, THREE, playerSwing, planOpp, calib };
+window.__opp = opp;
+</script>
+</body>
+</html>
