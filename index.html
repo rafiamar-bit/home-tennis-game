@@ -28,6 +28,16 @@
   #banner{position:fixed;top:40%;left:50%;transform:translate(-50%,-50%);font-size:54px;font-weight:800;text-shadow:0 4px 20px rgba(0,0,0,.8);opacity:0;transition:opacity .25s;pointer-events:none}
   #stats{bottom:200px;left:14px;font-size:13px;line-height:1.5;display:none;width:280px}
   .hide-ui .panel{display:none!important}
+  #linkPanel{top:90px;left:14px;width:230px;text-align:center;font-size:14px;line-height:1.5;display:none}
+  #linkPanel .code{font-size:40px;font-weight:800;letter-spacing:6px}
+  #qr{background:#fff;border-radius:8px;margin-top:6px}
+  #phonePanel{display:none;top:12px;left:50%;transform:translateX(-50%);width:min(92vw,520px);text-align:center;font-size:17px;line-height:1.5}
+  #phonePanel input{font-size:28px;width:140px;text-align:center;letter-spacing:4px;border-radius:8px;border:1px solid #3a4a60;background:#1f2a38;color:#fff;padding:6px}
+  #phonePanel button{font-size:20px;background:#2f7d4f;color:#fff;border:0;border-radius:10px;padding:10px 18px;margin:8px}
+  body.camrole #c3d,body.camrole #score,body.camrole #feedback,body.camrole #controls,body.camrole #stats,body.camrole #banner{display:none!important}
+  body.camrole #phonePanel{display:block}
+  body.camrole #camwrap{left:50%;bottom:auto;top:200px;transform:translateX(-50%);width:min(96vw,900px)}
+  body.camrole #camview{width:100%;height:auto;aspect-ratio:16/9}
 </style>
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
@@ -74,9 +84,22 @@
     <option value="run">אימון: ריצה לצדדים</option>
   </select>
   <button id="bView">מבט: גוף ראשון</button>
+  <button id="bPhone">חבר טלפון כמצלמה</button>
   <button id="bFull">מסך מלא</button>
 </div>
 
+<div id="linkPanel" class="panel">
+  <div>בטלפון: סרוק את הקוד, או פתח את המשחק ובחר "מצלמה" עם הקוד</div>
+  <div class="code" id="linkCode">----</div>
+  <canvas id="qr" width="160" height="160"></canvas>
+  <div id="linkStatus">מחכה לטלפון...</div>
+</div>
+<div id="phonePanel" class="panel">
+  <b>מצב מצלמה: הטלפון מצלם ושולח לטלוויזיה</b><br>
+  הקוד שמופיע על הטלוויזיה: <input id="phoneCode" inputmode="numeric" maxlength="4"><br>
+  <button id="bPhoneGo">התחבר והפעל מצלמה</button><br>
+  <span id="phoneStatus">הנח את הטלפון מתחת לטלוויזיה, מצלמה קדמית מולך, 2.5 עד 3.5 מטר ממך.</span>
+</div>
 <div id="overlay"><div class="box"><div id="ovText"></div><div class="count" id="ovCount"></div></div></div>
 <div id="banner"></div>
 <video id="cam" playsinline muted style="display:none"></video>
@@ -536,6 +559,81 @@ const tracker = {
 };
 const input = { px: 0, pz: PLAYER_BASE_Z, mouse: { x: 0, y: 0 }, keys: {}, swingQueue: [] };
 
+
+/* =========================================================
+   5ב. חיבור טלפון-טלוויזיה: הטלפון מצלם ומזהה, הטלוויזיה מציגה.
+   נשלחים רק נתונים קטנים (בלי וידאו) ישירות ברשת הביתית (WebRTC).
+   ========================================================= */
+const params = new URLSearchParams(location.search);
+const ROLE = params.get('role') === 'camera' ? 'camera' : 'display';
+const remote = {
+  peer: null, conn: null, connected: false, code: null,
+  send(m) { if (this.conn && this.conn.open) { try { this.conn.send(m); } catch { } } },
+};
+async function loadPeer() { const mod = await import('https://cdn.jsdelivr.net/npm/peerjs@1.5.4/+esm'); return mod.Peer || mod.default; }
+const PEER_PREFIX = 'hometennis-v1-';
+async function startDisplayLink() {
+  const lp = document.getElementById('linkPanel'), st = document.getElementById('linkStatus');
+  lp.style.display = 'block';
+  if (remote.peer) return;
+  st.textContent = 'מתחבר לשרת הצימוד...';
+  const Peer = await loadPeer();
+  const tryCode = () => {
+    const code = String(Math.floor(1000 + Math.random() * 9000));
+    const peer = new Peer(PEER_PREFIX + code);
+    peer.on('open', async () => {
+      remote.peer = peer; remote.code = code;
+      document.getElementById('linkCode').textContent = code;
+      const url = location.origin + location.pathname + '?role=camera&code=' + code;
+      if (location.protocol !== 'https:') st.innerHTML = 'שים לב: טלפון פותח מצלמה רק מאתר https. כרגע הכתובת אינה https.';
+      else st.textContent = 'מחכה לטלפון...';
+      try { const QR = (await import('https://cdn.jsdelivr.net/npm/qrcode@1.5.3/+esm')).default; QR.toCanvas(document.getElementById('qr'), url, { width: 160, margin: 1 }); } catch (e) { console.warn(e); }
+    });
+    peer.on('error', e => { if (e.type === 'unavailable-id') { peer.destroy(); tryCode(); } else st.textContent = 'שגיאת חיבור: ' + e.type; });
+    peer.on('connection', conn => {
+      if (remote.conn) remote.conn.close();
+      remote.conn = conn;
+      conn.on('open', () => { remote.connected = true; st.innerHTML = '<span class="good">הטלפון מחובר ✓</span>'; conn.send({ cfg: { hand: ui.hand() } }); document.getElementById('camstatus').textContent = 'מצלמה: טלפון'; });
+      conn.on('data', m => {
+        if (!m || m.cfg) return;
+        if (m.ping) { conn.send({ pong: m.ping }); return; }
+        if (m && m.lat !== undefined) { st.innerHTML = `<span class="good">הטלפון מחובר ✓</span> השהיה: ${m.lat}ms`; return; }
+        processMeasure(m, performance.now()); drawCam(m, false);
+      });
+      conn.on('close', () => { remote.connected = false; tracker.visible = false; st.innerHTML = '<span class="bad">הטלפון התנתק</span>'; });
+    });
+  };
+  tryCode();
+}
+async function startCameraLink() {
+  const code = document.getElementById('phoneCode').value.trim();
+  const st = document.getElementById('phoneStatus');
+  if (!/^\d{4}$/.test(code)) { st.textContent = 'הכנס את 4 הספרות שעל הטלוויזיה'; return; }
+  try { await navigator.wakeLock?.request('screen'); } catch { }
+  if (!tracker.on) await startCamera();
+  st.textContent = 'מתחבר לטלוויזיה...';
+  const Peer = await loadPeer();
+  const peer = new Peer(); remote.peer = peer;
+  peer.on('open', () => {
+    const conn = peer.connect(PEER_PREFIX + code, { reliable: false, serialization: 'json' });
+    remote.conn = conn;
+    conn.on('open', () => {
+      remote.connected = true; st.innerHTML = '<span class="good">מחובר לטלוויזיה ✓</span> עכשיו לך לטלוויזיה ולחץ "כיול".';
+      setInterval(() => conn.send({ ping: performance.now() }), 2000);
+    });
+    conn.on('data', d => {
+      if (d.cfg) document.getElementById('sHand').value = d.cfg.hand;
+      if (d.pong) { const rtt = performance.now() - d.pong; conn.send({ lat: Math.round(rtt / 2) }); st.innerHTML = `<span class="good">מחובר ✓</span> השהיה ברשת: ${Math.round(rtt / 2)}ms`; }
+    });
+    conn.on('close', () => { remote.connected = false; st.innerHTML = '<span class="bad">החיבור נותק. רענן ונסה שוב.</span>'; });
+  });
+  peer.on('error', e => { st.textContent = e.type === 'peer-unavailable' ? 'לא נמצאה טלוויזיה עם הקוד הזה' : 'שגיאת חיבור: ' + e.type; });
+}
+if (ROLE === 'camera') {
+  document.body.classList.add('camrole');
+  document.getElementById('phoneCode').value = params.get('code') || '';
+}
+
 async function startCamera() {
   const st = document.getElementById('camstatus');
   try {
@@ -565,44 +663,47 @@ async function startCamera() {
   }
 }
 const toGame = l => new THREE.Vector3(-l.x, -l.y, l.z); // מערכת MediaPipe לעולם המשחק
+const v3 = a => new THREE.Vector3(a[0], a[1], a[2]);
+const arr = v => [+v.x.toFixed(4), +v.y.toFixed(4), +v.z.toFixed(4)];
+// שלב 1: מדידה מהמצלמה (רץ במכשיר שיש לו מצלמה: מחשב או טלפון)
 function trackFrame(now) {
   if (!tracker.on || video.readyState < 2) return;
   if (video.currentTime === tracker.lastVT) return;
   const dtv = tracker.lastVT < 0 ? 1 / 30 : Math.max(video.currentTime - tracker.lastVT, 1 / 120);
   tracker.lastVT = video.currentTime;
   const res = tracker.pose.detectForVideo(video, now);
-  drawCam(res);
-  if (!res.landmarks || !res.landmarks.length) { tracker.visible = false; return; }
-  tracker.visible = true;
+  let m;
+  if (!res.landmarks || !res.landmarks.length) m = { visible: false };
+  else m = measure(res, dtv, now);
+  if (ROLE === 'camera') { remote.send(m); drawCam(m, true); return; }
+  processMeasure(m, now);
+  drawCam(m, true);
+}
+function measure(res, dtv, now) {
   const L = res.landmarks[0], W = res.worldLandmarks[0];
-  tracker.landmarks = L;
   // מיקום בחדר: מרכז האגן וגובה הגו (לא משתנה כשמסתובבים לחבטה)
   const hipX = (L[23].x + L[24].x) / 2;
   const asp = video.videoWidth / video.videoHeight;
   const shM = { x: (L[11].x + L[12].x) / 2 * asp, y: (L[11].y + L[12].y) / 2 }, hpM = { x: hipX * asp, y: (L[23].y + L[24].y) / 2 };
   const torso = Math.hypot(shM.x - hpM.x, shM.y - hpM.y);
-  tracker.hipX += (hipX - tracker.hipX) * .5;
-  tracker.torso += (torso - tracker.torso) * .35;
   // ===== מודל המחבט: כיוון הידית, נורמל פני המחבט ומיקום ראש המחבט =====
   const R = ui.hand() === 'R';
   const iw = R ? 16 : 15, ie = R ? 14 : 13, ii = R ? 20 : 19, ip = R ? 18 : 17;
   const wr = toGame(W[iw]), elb = toGame(W[ie]);
-  let palmN, handAxis, src = 'pose';
+  let palmN, handAxis, src = 'pose', grip = 0, handImg = null;
   // אם יש זיהוי יד מדויק (21 נקודות) משתמשים בו. אחרת בנקודות היד של שלד הגוף
   const hand = tracker.handLm ? pickHand(L[iw], now) : null;
   if (hand) {
     const H = hand.world.map(toGame);
     // 0 = שורש כף היד, 5 = בסיס האצבע המורה, 17 = בסיס הזרת, 9 = בסיס האמה
     palmN = new THREE.Vector3().crossVectors(H[5].clone().sub(H[0]), H[17].clone().sub(H[0]));
-    if (!R) palmN.negate();
     handAxis = H[9].clone().sub(H[0]).normalize();
-    tracker.grip = gripCurl(H); src = 'hand';
-    tracker.handImg = hand.img;
+    grip = gripCurl(H); src = 'hand';
+    handImg = hand.img.map(p => [+p.x.toFixed(3), +p.y.toFixed(3)]);
   } else {
     const ix = toGame(W[ii]), pk = toGame(W[ip]);
     palmN = new THREE.Vector3().crossVectors(ix.clone().sub(wr), pk.clone().sub(wr));
     handAxis = ix.clone().add(pk).multiplyScalar(.5).sub(wr).normalize();
-    tracker.handImg = null;
   }
   palmN.normalize();
   if (palmN.z > 0) palmN.negate(); // תמיד כלפי היריב
@@ -611,17 +712,31 @@ function trackFrame(now) {
   const shaft = fore.clone().multiplyScalar(.55).add(handAxis.clone().multiplyScalar(.45));
   shaft.addScaledVector(palmN, -shaft.dot(palmN)).normalize(); // ניצב לפני המחבט
   const head = wr.clone().addScaledVector(shaft, .5); // מרכז ראש המחבט
-  tracker.racket = { normal: palmN.clone(), shaft: shaft.clone(), head: head.clone(), src };
-  const n = palmN;
+  return {
+    visible: true, dt: dtv, hipX, torso, src, grip, hand: ui.hand(),
+    normal: arr(palmN), shaft: arr(shaft), head: arr(head), wr: arr(wr),
+    L2: L.map(p => [+p.x.toFixed(3), +p.y.toFixed(3)]), handImg,
+  };
+}
+// שלב 2: עיבוד המדידה (רץ במכשיר שמציג את המשחק: מחשב או טלוויזיה)
+function processMeasure(m, now) {
+  tracker.visible = !!m.visible;
+  tracker.lastMeasure = m;
+  if (!m.visible) return;
+  tracker.hipX += (m.hipX - tracker.hipX) * .5;
+  tracker.torso += (m.torso - tracker.torso) * .35;
+  const n = v3(m.normal), shaft = v3(m.shaft), head = v3(m.head);
+  tracker.racket = { normal: n, shaft, head, src: m.src };
+  tracker.grip = m.grip; tracker.handImg = m.handImg; tracker.landmarks = m.L2;
   const el = Math.asin(THREE.MathUtils.clamp(n.y, -1, 1)), yaw = Math.atan2(n.x, -n.z);
   tracker.rawFace.el = el; tracker.rawFace.yaw = yaw;
   tracker.face.el += (el - tracker.face.el) * .6; tracker.face.yaw += (yaw - tracker.face.yaw) * .6;
   // מהירות ראש המחבט (מטר לשנייה, יחסית לאגן): כוללת את שבירת פרק היד
   if (tracker.wristPrev) {
-    const v = head.clone().sub(tracker.wristPrev).divideScalar(dtv);
+    const v = head.clone().sub(tracker.wristPrev).divideScalar(m.dt);
     tracker.wristV.lerp(v, .7);
   }
-  tracker.wristPrev = head.clone(); tracker.wrist.copy(wr);
+  tracker.wristPrev = head.clone(); tracker.wrist.copy(v3(m.wr));
   const sp = tracker.wristV.length();
   tracker.prevSpeed = tracker.speed; tracker.speed += (sp - tracker.speed) * .6;
   tracker.samples.push({ t: now, hipX: tracker.hipX, torso: tracker.torso, el, yaw, sp: tracker.speed });
@@ -641,6 +756,7 @@ function trackFrame(now) {
   input.px = THREE.MathUtils.clamp(lat * calib.gainX, -7, 7);
   input.pz = THREE.MathUtils.clamp(PLAYER_BASE_Z + (dist - calib.d0) * calib.gainZ, 3, 17);
 }
+const liveTrack = () => (tracker.on || remote.connected) && tracker.visible;
 // בוחר את היד הקרובה לפרק כף היד הדומיננטי בשלד הגוף
 function pickHand(wristImg, now) {
   const r = tracker.handLm.detectForVideo(video, now);
@@ -656,28 +772,26 @@ function gripCurl(H) {
   return THREE.MathUtils.clamp(c / 4 * 1.6, 0, 1);
 }
 const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28], [16, 20], [16, 18], [15, 19], [15, 17]];
-function drawCam(res) {
+function drawCam(m, withVideo) {
   const w = camCanvas.width, h = camCanvas.height;
   cctx.save(); cctx.translate(w, 0); cctx.scale(-1, 1); // תצוגת מראה, נוחה לעין
-  cctx.drawImage(video, 0, 0, w, h);
-  if (res.landmarks && res.landmarks[0]) {
-    const L = res.landmarks[0];
+  if (withVideo) cctx.drawImage(video, 0, 0, w, h); else { cctx.fillStyle = '#111'; cctx.fillRect(0, 0, w, h); }
+  if (m && m.visible) {
+    const L = m.L2;
     cctx.strokeStyle = '#7CFF9B'; cctx.lineWidth = 2;
-    for (const [a, b] of BONES) { cctx.beginPath(); cctx.moveTo(L[a].x * w, L[a].y * h); cctx.lineTo(L[b].x * w, L[b].y * h); cctx.stroke(); }
-    const wi = ui.hand() === 'R' ? 16 : 15;
-    cctx.fillStyle = '#FFD36E'; cctx.beginPath(); cctx.arc(L[wi].x * w, L[wi].y * h, 6, 0, 7); cctx.fill();
+    for (const [a, b] of BONES) { cctx.beginPath(); cctx.moveTo(L[a][0] * w, L[a][1] * h); cctx.lineTo(L[b][0] * w, L[b][1] * h); cctx.stroke(); }
+    const wi = m.hand === 'L' ? 15 : 16;
+    cctx.fillStyle = '#FFD36E'; cctx.beginPath(); cctx.arc(L[wi][0] * w, L[wi][1] * h, 6, 0, 7); cctx.fill();
     // המחבט כפי שהמערכת מבינה אותו: ידית וראש
-    const rk = tracker.racket;
-    if (rk) {
-      const sc = Math.hypot(L[11].x - L[12].x, L[11].y - L[12].y) * w * 1.6; // סרגל לפי רוחב הכתפיים
-      const x0 = L[wi].x * w, y0 = L[wi].y * h;
-      const hx = x0 - rk.shaft.x * sc, hy = y0 - rk.shaft.y * sc; // מערכת המשחק הפוכה בצירים x,y ביחס לתמונה
-      cctx.strokeStyle = rk.src === 'hand' ? '#FFD36E' : '#ff9b6e'; cctx.lineWidth = 4;
-      cctx.beginPath(); cctx.moveTo(x0, y0); cctx.lineTo(x0 + (hx - x0) * .55, y0 + (hy - y0) * .55); cctx.stroke();
-      const ang = Math.atan2(hy - y0, hx - x0), open = Math.max(.15, Math.abs(rk.normal.z));
-      cctx.lineWidth = 3; cctx.beginPath(); cctx.ellipse(x0 + (hx - x0) * .8, y0 + (hy - y0) * .8, sc * .25, sc * .2 * open + 2, ang, 0, 7); cctx.stroke();
-    }
-    if (tracker.handImg) { cctx.fillStyle = '#7cc7ff'; for (const p of tracker.handImg) { cctx.beginPath(); cctx.arc(p.x * w, p.y * h, 2.2, 0, 7); cctx.fill(); } }
+    const sh = m.shaft, nz = m.normal[2];
+    const sc = Math.hypot(L[11][0] - L[12][0], L[11][1] - L[12][1]) * w * 1.6; // סרגל לפי רוחב הכתפיים
+    const x0 = L[wi][0] * w, y0 = L[wi][1] * h;
+    const hx = x0 - sh[0] * sc, hy = y0 - sh[1] * sc; // מערכת המשחק הפוכה בצירים x,y ביחס לתמונה
+    cctx.strokeStyle = m.src === 'hand' ? '#FFD36E' : '#ff9b6e'; cctx.lineWidth = 4;
+    cctx.beginPath(); cctx.moveTo(x0, y0); cctx.lineTo(x0 + (hx - x0) * .55, y0 + (hy - y0) * .55); cctx.stroke();
+    const ang = Math.atan2(hy - y0, hx - x0), open = Math.max(.15, Math.abs(nz));
+    cctx.lineWidth = 3; cctx.beginPath(); cctx.ellipse(x0 + (hx - x0) * .8, y0 + (hy - y0) * .8, sc * .25, sc * .2 * open + 2, ang, 0, 7); cctx.stroke();
+    if (m.handImg) { cctx.fillStyle = '#7cc7ff'; for (const p of m.handImg) { cctx.beginPath(); cctx.arc(p[0] * w, p[1] * h, 2.2, 0, 7); cctx.fill(); } }
   }
   cctx.restore();
 }
@@ -689,7 +803,7 @@ addEventListener('mousemove', e => { input.mouse.x = e.clientX / innerWidth * 2 
 canvas.addEventListener('mousedown', mouseSwing);
 function mouseFace() { return { el: -input.mouse.y * .45 + .05, yaw: input.mouse.x * .5 }; }
 function mouseSwing() {
-  if (tracker.on && tracker.visible) return;
+  if (liveTrack()) return;
   input.swingQueue.push({ t: performance.now(), speed: 9, dir: new THREE.Vector3(0, .35, -1).normalize(), vy: 3.2, face: mouseFace(), src: 'mouse', rel: true });
 }
 
@@ -924,7 +1038,7 @@ const CAL_STEPS = [
 ];
 const calState = { step: -1, t: 0, peaks: [] };
 function startCalib() {
-  if (!tracker.on) { alertBox('כדי לכייל צריך להפעיל מצלמה. לחץ "הפעל מצלמה".'); return; }
+  if (!tracker.on && !remote.connected) { alertBox('כדי לכייל צריך להפעיל מצלמה. לחץ "הפעל מצלמה".'); return; }
   game.mode = 'calib'; ball.active = false; calState.step = 0; calState.t = CAL_STEPS[0].dur; calState.peaks = [];
   ov.style.display = 'flex';
 }
@@ -1065,6 +1179,9 @@ function scoreCall() {
    9. כפתורים
    ========================================================= */
 document.getElementById('bCam').onclick = startCamera;
+document.getElementById('bPhone').onclick = startDisplayLink;
+document.getElementById('bPhoneGo').onclick = startCameraLink;
+document.getElementById('sHand').onchange = () => remote.send({ cfg: { hand: ui.hand() } });
 document.getElementById('bCalib').onclick = startCalib;
 document.getElementById('bTrain').onclick = () => { game.mode = 'training'; game.stats = { feeds: 0, hits: 0, inn: 0, speedSum: 0, tiltAbs: 0, timingAbs: 0 }; game.phase = 'point'; game.timer = 1; updateScore(); };
 document.getElementById('bMatch').onclick = () => { game.mode = 'match'; game.score = { me: 0, opp: 0, gMe: 0, gOpp: 0 }; game.phase = 'point'; game.timer = 1; updateScore(); updateStats(); };
@@ -1080,11 +1197,12 @@ const camPos = new THREE.Vector3(0, 1.65, PLAYER_BASE_Z + .8), camLook = new THR
 const smoothP = { x: 0, z: PLAYER_BASE_Z };
 function loop(now) {
   requestAnimationFrame(loop);
+  if (ROLE === 'camera') { trackFrame(now); return; } // הטלפון רק מצלם ושולח, בלי לרנדר את המשחק
   const dt = Math.min((now - last) / 1000, .05); last = now;
   trackFrame(now);
 
   // תנועה במקלדת כשאין מצלמה
-  if (!(tracker.on && tracker.visible)) {
+  if (!liveTrack()) {
     const k = input.keys, s = 5 * dt;
     if (k.KeyA || k.ArrowLeft) input.px -= s; if (k.KeyD || k.ArrowRight) input.px += s;
     if (k.KeyW || k.ArrowUp) input.pz -= s; if (k.KeyS || k.ArrowDown) input.pz += s;
@@ -1177,10 +1295,10 @@ function loop(now) {
 
   // מחבט רפאים: מראה את הזווית שזוהתה
   {
-    const f = tracker.on && tracker.visible ? tracker.face : mouseFace();
+    const f = liveTrack() ? tracker.face : mouseFace();
     const fh = !ball.active || (ball.p.x - smoothP.x) * (ui.hand() === 'R' ? 1 : -1) >= 0;
-    const tilt = tracker.on && tracker.visible ? f.el - (fh ? calib.fhEl : calib.bhEl) : f.el;
-    const yaw = tracker.on && tracker.visible ? f.yaw - (fh ? calib.fhYaw : calib.bhYaw) : f.yaw;
+    const tilt = liveTrack() ? f.el - (fh ? calib.fhEl : calib.bhEl) : f.el;
+    const yaw = liveTrack() ? f.yaw - (fh ? calib.fhYaw : calib.bhYaw) : f.yaw;
     const side = (fh ? 1 : -1) * (ui.hand() === 'R' ? 1 : -1);
     ghost.visible = game.view === 'fp';
     ghost.position.set(camPos.x + side * .42, camPos.y - .38, camPos.z - .95);
@@ -1197,7 +1315,7 @@ updateScore();
 requestAnimationFrame(loop);
 
 // חשיפה לבדיקות אוטומטיות
-window.__tennis = { ball, game, solveShot, predictLanding, stepBall, input, oppState, THREE, playerSwing, planOpp, calib };
+window.__tennis = { ball, game, solveShot, predictLanding, stepBall, input, oppState, THREE, playerSwing, planOpp, calib, processMeasure, remote, tracker };
 window.__opp = opp;
 </script>
 </body>
