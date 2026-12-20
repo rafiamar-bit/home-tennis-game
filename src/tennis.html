@@ -569,38 +569,61 @@ function makeRacket(opacity = 1) {
   return g;
 }
 const ss = t => t * t * (3 - 2 * t);
-function keyf(s, keys) { // אינטרפולציה חלקה בין פריימי מפתח
+// Keyframes through a Catmull-Rom curve: speed carries through each key instead of stopping on it.
+// Only the first and the last key start and end at rest.
+function keyf(s, keys) {
+  const n = keys.length;
   if (s <= keys[0][0]) return keys[0][1];
-  for (let i = 1; i < keys.length; i++) if (s <= keys[i][0]) {
-    const [t0, v0] = keys[i - 1], [t1, v1] = keys[i]; return v0 + (v1 - v0) * ss((s - t0) / (t1 - t0));
-  }
-  return keys[keys.length - 1][1];
+  if (s >= keys[n - 1][0]) return keys[n - 1][1];
+  let i = 1; while (s > keys[i][0]) i++;
+  const [t0, v0] = keys[i - 1], [t1, v1] = keys[i], h = t1 - t0, u = (s - t0) / h;
+  const slope = j => j <= 0 || j >= n - 1 ? 0 : (keys[j + 1][1] - keys[j - 1][1]) / (keys[j + 1][0] - keys[j - 1][0]);
+  const m0 = slope(i - 1) * h, m1 = slope(i) * h, u2 = u * u, u3 = u2 * u;
+  return (2 * u3 - 3 * u2 + 1) * v0 + (u3 - 2 * u2 + u) * m0 + (-2 * u3 + 3 * u2) * v1 + (u3 - u2) * m1;
+}
+// Real time of a swing to the shared key layout: unit turn to .3, hold, forward swing to contact at .5, follow-through to 1.
+function swingPhase(a) {
+  const t = a.swing * a.swingDur, L = a.lead, turn = a.turn, fwd = a.fwd;
+  if (t < turn) return .3 * ss(t / turn);
+  if (t < L - fwd) return .3 + .006 * Math.sin((t - turn) * 9); // racket back, small rocking while waiting
+  if (t < L) { const u = (t - (L - fwd)) / fwd; return .3 + .2 * u * u * (1.6 - .6 * u); } // accelerates into contact
+  return Math.min(1, .5 + .5 * (t - L) / (a.swingDur - L));
 }
 function animateHuman(h, dt) {
   const a = h.anim;
-  a.phase += dt * (2 + a.speed * 2.1);
-  const run = Math.min(a.speed / 5, 1);
-  const ready = 1 - run;
+  // Stride follows distance covered (one cycle = two steps), so feet do not slide.
+  a.phase += Math.PI * 2 * a.speed * dt / (.9 + .22 * a.speed);
+  a.idle = (a.idle || 0) + dt;
+  const move = Math.min(a.speed / 5, 1), sh = a.shuffle || 0;
+  const run = move * (1 - sh), side = move * sh;
+  const ready = 1 - move;
   const sp = Math.sin(a.phase), cp = Math.cos(a.phase);
-  // תנוחת מוכנות: ברכיים כפופות, גוף רכון
-  const bob = ready * (Math.sin(a.phase * 1.6) * .012) + run * Math.abs(sp) * .05;
-  a.bounce = Math.max(0, a.bounce - dt * 3);
-  const hop = Math.sin(Math.min(a.bounce, 1) * Math.PI) * .12;
-  h.hips.position.y = .9 - ready * .06 + bob + hop;
-  h.spine.rotation.x = .18 + run * .12;
-  h.lHip.rotation.x = run * sp * .9 - ready * .35; h.rHip.rotation.x = -run * sp * .9 - ready * .35;
-  h.lHip.rotation.z = ready * .12; h.rHip.rotation.z = -ready * .12;
-  h.lKn.rotation.x = run * Math.max(0, cp) * 1.3 + ready * .6; h.rKn.rotation.x = run * Math.max(0, -cp) * 1.3 + ready * .6;
+  // Ready stance: breathing and a light weight shift between the feet.
+  const bob = ready * (.006 * Math.sin(a.idle * 1.57) + .008 * Math.sin(a.idle * 5.2) * .5) + run * Math.abs(sp) * .045 + side * Math.abs(sp) * .02;
+  // Split step: 120 ms in the air, low hop, then the knees absorb the landing.
+  a.bounce = Math.max(0, a.bounce - dt * 4.2);
+  const b = Math.min(a.bounce, 1), hop = b > .5 ? Math.sin((b - .5) * 2 * Math.PI) * .06 : 0, land = b <= .5 ? Math.sin(b * 2 * Math.PI) * .25 : 0;
+  h.hips.position.y = .9 - ready * .06 - side * .05 + bob + hop - land * .12;
+  h.hips.position.x = ready * .012 * Math.sin(a.idle * .9);
+  h.spine.rotation.x = .18 + run * .12 + side * .06;
+  h.lHip.rotation.x = run * sp * .9 - (ready + side) * .35; h.rHip.rotation.x = -run * sp * .9 - (ready + side) * .35;
+  // Side shuffle: the legs open and close, hips stay square to the net.
+  h.lHip.rotation.z = (ready + side) * .12 + side * (.16 + .16 * sp); h.rHip.rotation.z = -(ready + side) * .12 - side * (.16 - .16 * sp);
+  h.lKn.rotation.x = run * Math.max(0, cp) * 1.3 + (ready + side) * .6 + land; h.rKn.rotation.x = run * Math.max(0, -cp) * 1.3 + (ready + side) * .6 + land;
   // ידיים: מוכנות (מחבט מול הגוף) או ריצה
   let rx = -.9 * ready + run * sp * .7, rz = -.25, ry = 0, rEl = -.9 * ready - run * .9;
   let lx = -.9 * ready - run * sp * .7, lz = .35 * ready + .1, lEl = -1.3 * ready - run * .9;
-  let spY = 0, spZ = 0;
+  let spY = 0, spZ = 0, hipY = 0;
   if (a.swing >= 0) {
     a.swing += dt / a.swingDur;
-    const s = Math.min(a.swing, 1);
-    if (!a.contactDone && s >= .5) { a.contactDone=true;a.fire=true; }
+    const c = swingPhase(a);
+    if (!a.contactDone && c >= .5) { a.contactDone=true;a.fire=true; }
+    // Kinetic chain: hips lead the trunk by about 35 ms, the arm trails it.
+    const s = Math.max(0, c - .025);
+    const trunk = a.swingType === 'fh' ? [[0, 0], [.3, -1.25], [.5, .15], [.8, 1.1], [1, 0]] : [[0, 0], [.3, 1.35], [.5, .1], [.8, -1.0], [1, 0]];
+    hipY = .5 * keyf(Math.min(1, c + .03), trunk);
+    spY = keyf(c, trunk);
     if (a.swingType === 'fh') {
-      spY = keyf(s, [[0, 0], [.3, -1.25], [.5, .15], [.8, 1.1], [1, 0]]);
       rz = keyf(s, [[0, -.25], [.3, -1.1], [.5, -1.25], [.8, -.6], [1, -.25]]);
       rx = keyf(s, [[0, rx], [.3, .45], [.45, -.2], [.5, -.75], [.8, -1.9], [1, rx]]);
       ry = keyf(s, [[0, 0], [.3, -.4], [.5, .2], [.8, .9], [1, 0]]);
@@ -608,7 +631,6 @@ function animateHuman(h, dt) {
       lx = keyf(s, [[0, lx], [.3, -1.4], [.5, -.6], [.8, -.2], [1, lx]]);
       lz = keyf(s, [[0, lz], [.3, .9], [.5, .6], [.8, .3], [1, lz]]);
     } else {
-      spY = keyf(s, [[0, 0], [.3, 1.35], [.5, .1], [.8, -1.0], [1, 0]]);
       rz = keyf(s, [[0, -.25], [.3, .55], [.5, -.4], [.8, -1.4], [1, -.25]]);
       rx = keyf(s, [[0, rx], [.3, -.6], [.5, -.9], [.8, -1.8], [1, rx]]);
       ry = keyf(s, [[0, 0], [.3, .8], [.5, 0], [.8, -.7], [1, 0]]);
@@ -616,14 +638,17 @@ function animateHuman(h, dt) {
       lx = keyf(s, [[0, lx], [.3, -1.0], [.5, -.3], [.8, .3], [1, lx]]);
       lz = keyf(s, [[0, lz], [.3, -.2], [.5, .2], [.8, .9], [1, lz]]);
     }
-    spZ = Math.sin(s * Math.PI) * .08 * (a.swingType === 'fh' ? 1 : -1);
-    h.lKn.rotation.x += Math.sin(s * Math.PI) * .25; h.rKn.rotation.x += Math.sin(s * Math.PI) * .25;
+    spZ = Math.sin(c * Math.PI) * .08 * (a.swingType === 'fh' ? 1 : -1);
+    // Load the legs in the backswing, drive up through contact.
+    const load = keyf(c, [[0, 0], [.3, .32], [.5, .12], [.8, 0], [1, 0]]);
+    h.lKn.rotation.x += load; h.rKn.rotation.x += load; h.hips.position.y -= load * .09;
     if (a.swing >= 1) { a.swing = -1; }
   }
-  h.spine.rotation.y = spY; h.spine.rotation.z = spZ;
+  h.hips.rotation.set(0, hipY, 0);
+  h.spine.rotation.y = spY - hipY; h.spine.rotation.z = spZ;
   h.rSh.rotation.set(rx, ry, rz); h.rEl.rotation.x = rEl;
   h.lSh.rotation.set(lx, 0, lz); h.lEl.rotation.x = lEl;
-  h.head.rotation.y = -spY * .6;
+  h.head.rotation.set(0, -spY * .6, 0);
   if(!h.liveFace&&a.swing<0){
     const sign=h===me&&ui.hand()==='L'?-1:1;
     const palm=sign===1?h.rHand:h.lHand;
@@ -646,8 +671,11 @@ function animateHuman(h, dt) {
   }
   if(a.fire){a.fire=false;const send=a.onContact;a.onContact=null;send?.();} // הראש נשאר על הכדור
 }
-function startSwing(h, type, dur, onContact) {
-  Object.assign(h.anim, { swing: 0, swingType: type, swingDur: dur, onContact, contactDone: false });
+// lead: seconds from now to contact. Without it the old layout is kept (contact at half the duration).
+function startSwing(h, type, dur, onContact, lead) {
+  const timed = lead > 0, L = timed ? Math.max(lead, .3) : dur * .5;
+  Object.assign(h.anim, { swing: 0, swingType: type, onContact, contactDone: false, lead: L,
+    swingDur: timed ? L + .55 : dur, turn: timed ? Math.min(.35, L - .22) : dur * .3, fwd: timed ? Math.min(.22, L * .5) : dur * .2 });
 }
 
 const opp = makeHuman(0x2266cc, 0xf0f0f0);
@@ -844,6 +872,11 @@ function retarget(rb) {
   // גו: כולל סיבוב הכתפיים בחבטה
   const cNeck = wp(h.spine, 0, .58, 0), cSpine = wp(h.spine), cShL = wp(h.lSh), cShR = wp(h.rSh);
   alignBone(B.Spine, wp(B.Neck).sub(wp(B.Spine)), wp(B.LeftArm).sub(wp(B.RightArm)), cNeck.clone().sub(cSpine), cShL.clone().sub(cShR));
+  // Head: copy the control rig's look direction (where the eyes follow the ball).
+  if (B.Neck && h.head.quaternion.lengthSq()) {
+    const sq = h.spine.getWorldQuaternion(new THREE.Quaternion());
+    applyWorldRot(B.Neck, sq.clone().multiply(h.head.quaternion).multiply(sq.invert()));
+  }
   // ידיים ורגליים: כיוון כל מקטע
   aimBone(B.LeftArm, B.LeftForeArm, wp(h.lEl).sub(cShL));
   aimBone(B.LeftForeArm, B.LeftHand, wp(h.lEl, 0, -.28, 0).sub(wp(h.lEl)));
@@ -900,12 +933,16 @@ const ghost = makeRacket(1); ghost.visible = true; scene.add(ghost);
    4. כדור ופיזיקה: כבידה, גרר אוויר, אפקט מגנוס, קפיצה עם חיכוך
    ========================================================= */
 const ballMesh = new THREE.Mesh(new THREE.SphereGeometry(BALL.R,28,22),new THREE.MeshStandardMaterial({color:0xdaff12,roughness:.94,emissive:0x839b02,toneMapped:false}));
-ballMesh.castShadow = true; scene.add(ballMesh);
+ballMesh.castShadow = false; scene.add(ballMesh); // the blob below is the only ball shadow
 const shadowBlob = new THREE.Mesh(new THREE.CircleGeometry(.06, 16), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .35, depthWrite: false }));
 shadowBlob.rotation.x = -Math.PI / 2; scene.add(shadowBlob);
-const TRAIL_N = 14;
-const trailGeo = new THREE.BufferGeometry(); trailGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRAIL_N * 3), 3));
-const trail = new THREE.Line(trailGeo, new THREE.LineBasicMaterial({ color: 0xeaff7a, transparent: true, opacity: .45 }));
+// Motion trail: a camera-facing ribbon that tapers in width and fades out (additive, cheap on any GPU).
+const TRAIL_N = 10;
+const trailGeo = new THREE.BufferGeometry();
+trailGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRAIL_N * 2 * 3), 3));
+trailGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(TRAIL_N * 2 * 3), 3));
+{ const idx = []; for (let i = 0; i < TRAIL_N - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } trailGeo.setIndex(idx); }
+const trail = new THREE.Mesh(trailGeo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: .45, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
 trail.frustumCulled = false; scene.add(trail);
 const trailPts = [];
 
@@ -1392,9 +1429,14 @@ function renderCourt(dt){
     const s=ball.w.length();
     if(s>.01)ballMesh.rotateOnWorldAxis(unit.copy(ball.w).normalize(),s*dt);
     // Preserve readability in the distance without inflating collision geometry.
-    const size=clamp(ball.p.distanceTo(camera.position)*.215,1.04,5.7);
+    // True size within 12 m, at most 2x when far, so the ball visibly grows as it comes at you.
+    const dist=ball.p.distanceTo(camera.position);
+    const px=BALL.R*2/(2*dist*Math.tan(camera.fov*Math.PI/360))*innerHeight;
+    const size=Math.max(clamp(dist/12,1,2),(MOBILE?3.5:3)/Math.max(px,1e-3));
     ballMesh.scale.setScalar(size);
-    trail.material.opacity=clamp((ball.v.length()-9)*.013,.01,.24);
+    const age=lastImpact?game.time-lastImpact.at:9;
+    ballMesh.material.emissiveIntensity=age<.05?1.6:1;
+    trail.material.opacity=clamp((ball.v.length()-8)*.025,0,.45);
   }
   const elapsed=game.time-(bounceMark.userData.start??-1);
   bounceMark.visible=elapsed<.55;
@@ -1866,7 +1908,9 @@ function sfx(kind,p,power=1,quality=1,shot=null){
   pan.pan.value=p?clamp((p.x-camera.position.x)/6,-.84,.84):0;
   pan.connect(master);
   const energy=clamp(power,.04,1.6),gain=(.35+.68*Math.sqrt(energy))/(1+distance*.068);
+  const travel=kind==='hit'?0:Math.min(.08,(p?p.distanceTo(camera.position):0)/343); // sound travels at 343 m/s
   const sample=(name,amp,pitch,cut=19000,delay=0)=>{
+    delay+=travel;
     const bank=sounds[name];
     if(!bank.length||amp<=0)return;
     let n=Math.floor(Math.random()*bank.length);
@@ -2015,6 +2059,7 @@ addEventListener('resize', () => { renderer?.setSize(innerWidth, innerHeight); c
    10. לולאה ראשית
    ========================================================= */
 let last = performance.now(), acc = 0;
+let eyeH = 1.65;
 const camPos = new THREE.Vector3(0, 2.20, PLAYER_BASE_Z + 4.6), camLook = new THREE.Vector3();
 const smoothP = { x: 0, z: PLAYER_BASE_Z };
 // Forecast using the same 240 Hz ball integrator. Cache for several frames,
@@ -2126,9 +2171,10 @@ function loop(now) {
     // היריב: חבטה בזמן המתוכנן
     const pl = oppState.plan;
     if (pl && game.phase === 'live' && game.rally.lastHitter === 'me') {
-      if (!pl.started && game.time >= pl.hitAt - .35) {
+      // Unit turn about 0.75 s before contact, so the racket is back while the opponent is still moving.
+      if (!pl.started && game.time >= pl.hitAt - .75) {
         pl.started = true;
-        startSwing(opp, pl.fh ? 'fh' : 'bh', .7, null);
+        startSwing(opp, pl.fh ? 'fh' : 'bh', 0, null, pl.hitAt - game.time);
       }
       if (game.time >= pl.hitAt) {
         const reachD = Math.hypot(opp.root.position.x - pl.stand.x, opp.root.position.z - pl.stand.z);
@@ -2155,16 +2201,42 @@ function loop(now) {
     const tgt = pl ? pl.stand : (game.phase === 'live' && game.rally.lastHitter === 'opp' ? new THREE.Vector3(THREE.MathUtils.clamp(opp.root.position.x * .4, -2, 2), 0, -PLAYER_BASE_Z - .3) : oppState.target);
     const d = new THREE.Vector3(tgt.x - opp.root.position.x, 0, tgt.z - opp.root.position.z);
     const dist = d.length(); const maxS = lv.oppRun;
-    const want = dist > .03 ? d.normalize().multiplyScalar(Math.min(maxS, dist * 6)) : d.set(0, 0, 0);
-    oppState.vel.lerp(want, Math.min(1, dt * 7));
+    // Arrive with a real braking distance; accelerate at 9 m/s², brake at 12 m/s².
+    const lateral = Math.abs(d.x) > 1.6 * Math.abs(d.z);
+    const want = dist > .03 ? d.normalize().multiplyScalar(Math.min(maxS, Math.sqrt(2 * 11 * dist))) : d.set(0, 0, 0);
+    const dv = want.clone().sub(oppState.vel), braking = want.lengthSq() < oppState.vel.lengthSq();
+    const maxA = (braking ? 12 : 9) * dt;
+    if (dv.length() > maxA) dv.setLength(maxA);
+    if (!waiting) oppState.vel.add(dv);
     opp.root.position.addScaledVector(oppState.vel, waiting?0:dt);
     opp.anim.speed = oppState.vel.length();
-    const face = opp.anim.speed > 2.5 && opp.anim.swing < 0 ? Math.atan2(oppState.vel.x, oppState.vel.z) * .35 : 0;
-    opp.root.rotation.y += (face - opp.root.rotation.y) * Math.min(1, dt * 8);
-    if (game.phase === 'live' && game.rally.lastHitter === 'me' && opp.anim.bounce <= 0 && game.rally.hits && !opp._split) { opp.anim.bounce = 1; opp._split = true; }
-    if (game.rally.lastHitter === 'opp') opp._split = false;
+    // Short lateral moves: side shuffle facing the net. Longer moves: turn and run, square up again before the shot.
+    const shuffleWant = lateral && dist < 2.5 ? 1 : 0;
+    opp.anim.shuffle = (opp.anim.shuffle || 0) + (shuffleWant - (opp.anim.shuffle || 0)) * Math.min(1, dt * 8);
+    const runFace = opp.anim.speed > 2.2 && opp.anim.shuffle < .5 && opp.anim.swing < 0 && dist > 1 ? clamp(Math.atan2(oppState.vel.x, oppState.vel.z), -1.3, 1.3) : 0;
+    const turn = runFace - opp.root.rotation.y, stepRot = 9 * dt;
+    opp.root.rotation.y += clamp(turn, -stepRot, stepRot);
+    // Split step timed to the player's contact (about 180 ms before it), not after it.
+    if (game.phase === 'live' && game.rally.lastHitter === 'opp' && ball.v.z > .1 && !opp._split) {
+      const tPlayer = (input.pz - .64 - ball.p.z) / ball.v.z;
+      if (tPlayer > 0 && tPlayer < .18) { opp.anim.bounce = 1; opp._split = true; }
+    }
+    if (game.rally.lastHitter === 'me') opp._split = false;
   }
   animateHuman(opp, waiting?0:dt);
+  // The opponent's eyes stay on the ball (critically damped, ω≈14 rad/s), held on the contact point briefly after a hit.
+  {
+    const hd = opp.headLook || (opp.headLook = { y: 0, x: 0 });
+    let ty = 0, tx = .12;
+    if (ball.active) {
+      const local = opp.root.worldToLocal(ball.p.clone()).sub(new THREE.Vector3(0, 1.62, 0));
+      ty = Math.atan2(local.x, Math.max(local.z, .2)) - opp.hips.rotation.y - opp.spine.rotation.y;
+      tx = Math.atan2(-local.y, Math.hypot(local.x, local.z));
+    }
+    const k = 1 - Math.exp(-14 * (waiting ? 0 : dt));
+    hd.y += (clamp(ty, -1.3, 1.3) - hd.y) * k; hd.x += (clamp(tx, -.45, .6) - hd.x) * k;
+    opp.head.rotation.set(hd.x, hd.y, 0);
+  }
   me.root.position.set(smoothP.x, 0, smoothP.z);
   me.anim.speed = Math.min(Math.abs(pvx), 6);
   me.root.visible=game.view==='tp';
@@ -2177,18 +2249,34 @@ function loop(now) {
   if (ball.active) {
     ballMesh.position.copy(ball.p);
     shadowBlob.position.set(ball.p.x, .006, ball.p.z);
-    const sc = 1 + ball.p.y * .25; shadowBlob.scale.set(sc, sc, sc); shadowBlob.material.opacity = .4 / sc;
+    const sc = (1 + ball.p.y * .12) * .72; shadowBlob.scale.set(sc, sc, sc); shadowBlob.material.opacity = .55 * Math.exp(-ball.p.y / 1.8);
     trailPts.unshift(ball.p.clone()); if (trailPts.length > TRAIL_N) trailPts.pop();
-    const arr = trailGeo.attributes.position.array;
-    for (let i = 0; i < TRAIL_N; i++) { const q = trailPts[Math.min(i, trailPts.length - 1)]; arr[i * 3] = q.x; arr[i * 3 + 1] = q.y; arr[i * 3 + 2] = q.z; }
-    trailGeo.attributes.position.needsUpdate = true;
+    const arr = trailGeo.attributes.position.array, col = trailGeo.attributes.color.array;
+    const toCam = new THREE.Vector3(), dir = new THREE.Vector3(), side = new THREE.Vector3();
+    for (let i = 0; i < TRAIL_N; i++) {
+      const q = trailPts[Math.min(i, trailPts.length - 1)], q2 = trailPts[Math.min(i + 1, trailPts.length - 1)];
+      dir.copy(q).sub(q2); if (dir.lengthSq() < 1e-8) dir.set(0, 0, 1);
+      toCam.copy(camera.position).sub(q);
+      side.crossVectors(dir, toCam).normalize().multiplyScalar(BALL.R * ballMesh.scale.x * (1 - i / TRAIL_N));
+      const f = (1 - i / TRAIL_N) ** 1.5;
+      for (const [k, sg] of [[0, 1], [1, -1]]) {
+        const o = (i * 2 + k) * 3;
+        arr[o] = q.x + side.x * sg; arr[o + 1] = q.y + side.y * sg; arr[o + 2] = q.z + side.z * sg;
+        col[o] = .86 * f; col[o + 1] = 1 * f; col[o + 2] = .48 * f;
+      }
+    }
+    trailGeo.attributes.position.needsUpdate = true; trailGeo.attributes.color.needsUpdate = true;
   }
 
   // מצלמה: העיניים שלך בתוך המגרש
   if (game.view === 'fp') {
     me.root.visible = false;
-    camPos.lerp(new THREE.Vector3(smoothP.x, 1.65, smoothP.z + .8), 1);
-    camLook.set(smoothP.x * .55, 1.0, -COURT.HALF_L);
+    // Your real head height drives the eye: bend for a low ball and the court rises in view.
+    const nose = liveTrack() && profile.last?.joints?.[0];
+    const eyeWant = nose ? clamp(profile.hipHeight + nose.y - .06, 1.05, 1.95) : 1.65;
+    eyeH += (eyeWant - eyeH) * (1 - Math.exp(-dt * 9));
+    camPos.set(smoothP.x, eyeH, smoothP.z + .8);
+    camLook.set(smoothP.x, eyeH - .65, -COURT.HALF_L); // side steps translate the view, they do not turn it
   } else {
     me.root.visible = true;
     const follow=clamp(4.56/Math.min(1,camera.aspect*1.25),4.56,7.6);
@@ -2198,6 +2286,15 @@ function loop(now) {
     camLook.y=camPos.y-(camPos.z+3)*(.184*4.56/follow);
   }
   camera.position.copy(camPos); camera.lookAt(camLook);
+  // Contact: 60 ms micro-shake, stronger on a frame hit. No freeze, your real body keeps moving.
+  if (game.view === 'fp' && lastImpact) {
+    const age = game.time - lastImpact.at;
+    if (age >= 0 && age < .09) {
+      const amp = (lastImpact.zone === 'frame' ? .008 : .003) * Math.exp(-age * 45) * clamp(lastImpact.power, .4, 1.5);
+      camera.position.x += amp * Math.sin(age * 420); camera.position.y += amp * Math.cos(age * 350);
+      camera.rotateZ(amp * (lastImpact.zone === 'frame' ? 1.7 : 1.4) * Math.sin(age * 300));
+    }
+  }
   if(game.mode==='idle'&&!tracker.on){
     camera.position.set(1.62,1.55,15.98);camera.lookAt(.25,.58,3);
   }
