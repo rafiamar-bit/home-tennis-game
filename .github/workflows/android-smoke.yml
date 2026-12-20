@@ -88,4 +88,4 @@ jobs:
             exit 1
           fi
           echo 'Testing a local video and mail draft with two disposable Android applications'
-          bash qa/mail-smoke.sh
+          timeout 130 bash qa/mail-smoke.sh

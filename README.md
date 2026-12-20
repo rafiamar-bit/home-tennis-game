@@ -38,6 +38,6 @@ For a local build, set ANDROID_HOME to an Android SDK with platform 35 and build
 
 With Python Playwright installed and CHROMIUM set to your executable, `python3 check_apk.py cpu gpu` runs the browser checks against the signed release using simulated input. Physical-device tracking and TV latency need separate testing.
 
-The emulator workflow first installs the signed public APK and checks its camera permission flow. Then `qa/mail-smoke.sh` builds two isolated test applications. A disposable WebView records the emulated camera through the journal module. A test mail handler with no network permission opens the granted video and JSON from another UID. Neither test app is part of the release. No mail is sent.
+The emulator workflow first installs the signed public APK and checks its camera permission flow. Then `qa/mail-smoke.sh` builds two isolated test applications. A disposable WebView records a moving test pattern through the journal module. A test mail handler with no network permission opens the granted video and JSON from another UID. Neither test app is part of the release. No mail is sent.
 
 The optional build variable `TENNIS_RECIPIENT_FILE` points to a one-line private address outside the repository. Such an APK contains the address as a readable asset. Keep it private. Public builds omit this variable and must not include `assets/recipient.txt`.

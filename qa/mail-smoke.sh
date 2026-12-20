@@ -47,18 +47,29 @@ const wait=t=>new Promise(r=>setTimeout(r,t));
 try{
   const log=new Attempts();
   archiveUI(log,()=>{});
-  const stream=await navigator.mediaDevices.getUserMedia({video:true,audio:false});
-  const view=document.getElementById('cam');
-  view.srcObject=stream;
-  await view.play();
+  // The installed release already exercised the emulator camera. Keep this
+  // second test independent of that driver and supply a moving test pattern.
+  const view=document.createElement('canvas');
+  view.width=240;view.height=160;
+  const pen=view.getContext('2d');
+  let n=0;
+  const draw=()=>{
+    pen.fillStyle='#316550';pen.fillRect(0,0,240,160);
+    pen.fillStyle='#fffc80';pen.fillRect(n++*8%230,75,10,10);
+  };
+  draw();
+  const stream=view.captureStream(10),anim=setInterval(draw,100);
+  console.log('TennisQA starting video');
   log.enable(true);
   log.begin({},stream);
   log.sample(performance.now(),{visible:false},null);
   await wait(2200);
   await log.end('lost');
+  clearInterval(anim);
   for(const track of stream.getTracks())track.stop();
   const [row]=await log.list();
   if(!row?.bytes)throw Error('Missing emulated video.');
+  console.log('TennisQA saved video '+row.bytes);
   document.getElementById('archive').click();
   for(let i=0;!document.getElementById('attemptList').children.length&&i<80;i++)await wait(80);
   document.getElementById('sendAttempts').click();
@@ -90,14 +101,17 @@ if [[ "${1:-}" == build-only ]]; then exit 0; fi
 adb shell am force-stop com.rafiamar.hometennis.motion
 adb install "$scratch/inbox/ready.apk"
 adb install -g "$scratch/probe/ready.apk"
+adb logcat -v brief -s TennisQA:I chromium:I AndroidRuntime:E > "$scratch/logs" &
+reader=$!
+trap 'kill "$reader" 2>/dev/null || true; rm -rf "$scratch"' EXIT
 adb shell am start -W -n com.rafiamar.hometennis.probe/com.rafiamar.hometennis.MainActivity
 for i in {1..30}; do
   sleep 2
-  logs=$(adb logcat -d -s TennisQA:I chromium:I | grep TennisQA || true)
+  logs=$(grep TennisQA "$scratch/logs" || true)
   if [[ "$logs" == *"PASS video"* ]]; then echo "$logs"; exit 0; fi
-  if [[ "$logs" == *"FAIL"* ]]; then break; fi
+  if [[ "$logs" == *"FAIL"* ]] || ! kill -0 "$reader" 2>/dev/null; then break; fi
 done
-echo "$logs"
-adb shell dumpsys window | grep mCurrentFocus || true
-adb logcat -b crash -d | tail -20
+tail -40 "$scratch/logs"
+timeout 6 adb shell dumpsys window | grep mCurrentFocus || true
+timeout 6 adb logcat -b crash -d | tail -20
 exit 1
