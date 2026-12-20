@@ -32,7 +32,7 @@ async function slowCameraReplay(t=window.__tennis,{gap=115,jitter=40,shots=10,ea
     const st=game.rally.stroke;
     if(!game.rally.shot&&st)(out.why??=[]).push(st.lastSwing&&st.meet?Math.round(st.lastSwing.t-st.meet.t)+'ms':st.lastSwing?'no meet':'no swing');
     const redo=t.timing.redos;
-    if(game.rally.shot){out.hits++;for(let j=0;j<1100&&game.phase==='live';j++)stepBall(ball,dt,onBallEvent);}
+    if(game.rally.shot){out.hits++;(out.dir??=[]).push(game.rally.shot.method[0]+Math.round(Math.atan2(game.rally.shot.v?.x??ball.v.x,-(game.rally.shot.v?.z??ball.v.z))*180/Math.PI)+"@"+Math.round(game.rally.shotOffset??game.rally.shot.swingOffset??0));for(let j=0;j<1100&&game.phase==='live';j++)stepBall(ball,dt,onBallEvent);}
     if(game.phase==='live')endPoint('me','double');
     if(t.timing.redos>redo)out.lost++;else if(!game.rally.shot)out.miss++;
   }

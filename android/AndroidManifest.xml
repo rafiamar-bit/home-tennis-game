@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.rafiamar.hometennis.motion" android:versionName="2.5.2" android:versionCode="252">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.rafiamar.hometennis.motion" android:versionName="2.5.3" android:versionCode="253">
   <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
   <uses-permission android:name="android.permission.CAMERA"/>
   <uses-feature android:name="android.hardware.camera" android:required="false"/>

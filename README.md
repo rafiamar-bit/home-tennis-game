@@ -1,7 +1,7 @@
 <!-- README.md -->
 <div dir="rtl" align="right">
 
-<h1>טניס בבית <bdi>Home Tennis Motion 2.5.2</bdi></h1>
+<h1>טניס בבית <bdi>Home Tennis Motion 2.5.3</bdi></h1>
 
 <p>משחק טניס עם מעקב אחר הגוף והמחבט בעזרת מצלמה, אימון מודרך ומשחק מול יריב. אפשר לשקף את הטלפון לטלוויזיה.</p>
 
@@ -32,7 +32,7 @@ The editable scene and game logic live in `src/tennis.html`. The bundler include
 
 ## Android
 
-The published 2.5.2 package uses the app ID `com.rafiamar.hometennis`, the ID registered in the Android Developer Console, signed with the registered key (certificate SHA-256 `8D:06:26:05:59:5B:89:31:D8:E0:6C:AE:9A:7A:BE:CE:FC:A8:99:7F:32:74:DA:97:A2:25:B2:BE:68:AC:D8:80`). It cannot update 2.5.1 (`com.rafiamar.hometennis.motion`, another key); uninstall that once. `android/AndroidManifest.xml` keeps the `.motion` ID for `makeapk.sh`. Verify the signed release with `sha256sum -c HomeTennis.apk.sha256`. The game uses a hardware-accelerated WebView. The offline package includes the web assets in `android/assets.txt`.
+The published 2.5.x packages uses the app ID `com.rafiamar.hometennis`, the ID registered in the Android Developer Console, signed with the registered key (certificate SHA-256 `8D:06:26:05:59:5B:89:31:D8:E0:6C:AE:9A:7A:BE:CE:FC:A8:99:7F:32:74:DA:97:A2:25:B2:BE:68:AC:D8:80`). It cannot update 2.5.1 (`com.rafiamar.hometennis.motion`, another key); uninstall that once. `android/AndroidManifest.xml` keeps the `.motion` ID for `makeapk.sh`. Verify the signed release with `sha256sum -c HomeTennis.apk.sha256`. The game uses a hardware-accelerated WebView. The offline package includes the web assets in `android/assets.txt`.
 
 For a local build, set ANDROID_HOME to an Android SDK with platform 35 and build tools 35.0.0. With JDK 17 and Python 3 installed, run `bash makeapk.sh` on Linux. The result is in `build/HomeTennis.apk`. Local builds generate a separate signing identity in `.signing/` and cannot update a package signed by a different key. Never publish signing credentials.
 

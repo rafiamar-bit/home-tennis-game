@@ -94,7 +94,10 @@ export class StrokeWindow {
 export function assistedFace(s,at,physics,motion,radius){
   const {velocity:v,speed,face}=s;
   const pitch=clamp(Math.asin(clamp(face.n.y,-1,1))*.29-.02,-.19,.19);
-  const yaw=clamp(Math.atan2(face.n.x,-face.n.z)*.28,-.40,.40);
+  // Timing steers the ball as on a real court: an early contact is pulled
+  // across the body, a late one is pushed the other way (about 3° per 50 ms).
+  const side=Math.sign(at.p.x-s.x)||1,pull=Number.isFinite(s.error)?clamp(s.error*.001,-.24,.24)*side:0;
+  const yaw=clamp(Math.atan2(face.n.x,-face.n.z)*.28+pull,-.52,.52);
   const f=physics.frame(at.p,face.axis,motion.direction(pitch,yaw));
   const offset=at.p.clone().sub(s.center);offset.z=0;
   const u=clamp(offset.dot(f.width)*.16,-.075,.075);

@@ -147,7 +147,7 @@ body:not(.focus) #recLamp{display:none}
 </header>
 <div id="strike" hidden></div><div id="landing" hidden></div><button id="hear" hidden>הפעל צליל</button><div id="cue" role="status"></div><div id="banner"></div>
 <section id="controls" class="panel">
-  <div class="overline" dir="ltr"><i></i> HOME TENNIS &nbsp; / &nbsp; 2.5.2</div>
+  <div class="overline" dir="ltr"><i></i> HOME TENNIS &nbsp; / &nbsp; 2.5.3</div>
   <h1>עולים למגרש</h1>
   <p id="intro">כשהסימון הופך לירוק, הנף את המחבט קדימה. בעשרת כדורי החימום המשחק מתאים את התזמון לתנועה שלך.</p>
   <button id="quick" class="primary">התחל אימון עם מצלמה והקלטה</button>
@@ -2111,7 +2111,9 @@ function tryStroke(time){
   const swing=w.candidate(at,game.mode==='training');
   if(!swing)return false;
   const {hit,velocity}=assistedFace(swing,at,physics,motion,BALL.R);
+  pendingOffset=swing.error;
   const ok=commitContact(at,hit,velocity,'assist',at.t);
+  pendingOffset=null;
   if(ok){r.shot.swingOffset=swing.error;timing.assisted++;}
   return ok;
 }
@@ -2149,6 +2151,7 @@ function checkStroke(prev,cur){
   }
   return false;
 }
+let pendingOffset=null;
 function commitContact(state,hit,velocity,method,t){
   if(!incoming()||!hit||!state)return false;
   const out=physics.impact(state,hit,velocity);
@@ -2168,7 +2171,7 @@ function commitContact(state,hit,velocity,method,t){
   const shot={...out,fh,method,tiltDeg:Math.asin(n.y)*180/Math.PI,yawDeg:Math.atan2(n.x,-n.z)*180/Math.PI,
     timingMs:(hit.p.z-contactZ)/Math.max(1,incomingSpeed)*1000,racketKmh:velocity.length()*3.6,
     ballKmh:ball.v.length()*3.6,rpm:ball.w.length()*30/Math.PI,top:spin,side:ball.w.y*30/Math.PI,
-    judged:false,time:t};
+    judged:false,time:t,swingOffset:method==='assist'?pendingOffset:null};
   r.shot=shot;
   attempts.event('contact',hit.p);
   if(method!=='mouse'&&method!=='assist'&&!r.uncertain&&out.zone!=='frame')
@@ -2499,7 +2502,8 @@ function showFeedback(s){
   const source={assist:'סיוע בחבטה',rim:'מסגרת זוהתה',pose:'אומדן לפי היד',mouse:'עכבר'}[s.method];
   const spin=Math.abs(s.side)>Math.abs(s.top)?'סיבוב צד':s.top>75?'טופספין':s.top< -75?'סלייס':'שטוח';
   fbBody.innerHTML=`<b class="${s.result==='in'?'good':s.judged?'bad':'mid'}">${names[s.zone]} · ${label}</b> &nbsp; ${source}<br>
-    ${Math.round(s.ballKmh)} קמ״ש · ${spin} · כ־${Math.round(s.rpm)} סל״ד · <bdi>${s.tiltDeg.toFixed(1)}°</bdi>`;
+    ${Math.round(s.ballKmh)} קמ״ש · ${spin} · כ־${Math.round(s.rpm)} סל״ד · <bdi>${s.tiltDeg.toFixed(1)}°</bdi>${
+    Number.isFinite(s.swingOffset)&&Math.abs(s.swingOffset)>=60?`<br>מגע ${s.swingOffset<0?'מוקדם':'מאוחר'} ב־${Math.round(Math.abs(s.swingOffset)/10)*10}ms · ${s.swingOffset<0?'הכדור נמשך לאלכסון':'הכדור נדחף לקו'}`:''}`;
   fbTip.textContent=s.zone==='frame'?'פגיעה במסגרת שינתה את כיוון הכדור':
     s.zone==='tip'?'המגע קרוב לקצה. התקרב מעט לכדור':
     s.zone==='throat'?'המגע קרוב לידית. פנה מקום לתנופה':
