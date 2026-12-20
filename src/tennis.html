@@ -1583,6 +1583,7 @@ const MODEL_URL = 'https://raw.githubusercontent.com/mrdoob/three.js/r160/exampl
 function loadRealBodies() {
   const done = g => {
     attachRealBody(opp, g.scene, null); attachRealBody(me, g.scene, null);
+    if(g.scene.userData.athlete)try{buildFpArm(g.scene);}catch(e){console.warn('fp arm',e);}
     try {
       umpireChair(-COURT.POST_X - 1.4);
       addCrew(g.scene, 'sit', new THREE.Vector3(-COURT.POST_X - 1.4, 1.78, 0), Math.PI / 2);
@@ -2282,7 +2283,9 @@ for(const [height,radius,y,material] of [[.104,.037,.087,cuffM],[.014,.038,.048,
 const jointCap=new THREE.Mesh(new THREE.SphereGeometry(.034,20,12),leather);
 jointCap.scale.set(1,1,.89);arm.add(jointCap);
 function gripArm(){
-  arm.visible=ghost.visible;
+  const real=fpArmPose(); // the athlete's own arm replaces the glove once the model is loaded
+  mitt.visible=!real;
+  arm.visible=ghost.visible&&!real;
   if(!arm.visible)return;
   const side=ui.hand()==='L'?-1:1;
   mitt.scale.x=side;
@@ -2329,6 +2332,180 @@ function protectBall(group){
   });
 }
 protectBall(ghost);protectBall(arm);
+
+/* First-person arm: the athlete's own skinned arm and hand (same skin texture and rig as the body),
+   cut out of the body mesh once at load. Per frame a two-bone solve runs from the grip of the
+   racket back to a shoulder beside the eye: the elbow bends on its anatomical hinge, the forearm
+   takes most of the wrist roll, the fingers close on the handle. About 1k triangles per arm,
+   one draw call each, no extra textures. The aperture around the ball applies to it too. */
+const fpArm={ready:false,dual:0,flip:{},parts:{}};
+function buildFpArm(src){
+  const V=THREE.Vector3,Q=THREE.Quaternion;
+  const model=SkeletonUtils.clone(src),B={},meshes=[];
+  model.traverse(o=>{if(o.isBone)B[boneKey(o.name)]=o;if(o.isSkinnedMesh)meshes.push(o);});
+  model.updateMatrixWorld(true);
+  const parts={R:[],L:[]};
+  for(const m of meshes){
+    if(/body/.test(m.material.name)){
+      const g=m.geometry,sw=g.attributes.skinWeight,si=g.attributes.skinIndex,idx=g.index.array;
+      for(const side of ['R','L']){
+        const re=new RegExp(`^Bip01[ _]${side}[ _](UpperArm|Forearm|Hand|Finger)`);
+        const want=new Set(m.skeleton.bones.map((b,i)=>re.test(b.name)?i:-1).filter(i=>i>=0));
+        const w=new Float32Array(sw.count);
+        for(let v=0;v<sw.count;v++)for(let c=0;c<4;c++)if(want.has(si.getComponent(v,c)))w[v]+=sw.getComponent(v,c);
+        const keep=[];
+        for(let t=0;t<idx.length;t+=3)if(Math.min(w[idx[t]],w[idx[t+1]],w[idx[t+2]])>=.5)keep.push(idx[t],idx[t+1],idx[t+2]);
+        const geo=new THREE.BufferGeometry();
+        for(const k in g.attributes)geo.setAttribute(k,g.attributes[k]); // shared buffers, uploaded once
+        geo.setIndex(keep);
+        // Shoulder end of the upper arm: 1 at the shoulder, 0 from 15 % above the elbow down. The
+        // shader stretches those vertices toward a shoulder beside the eye (the view sits behind
+        // the body), so the arm always enters from the edge of the screen and no cut end is seen.
+        const k=side==='L'?'Left':'Right',S0=wp(B[k+'Arm']),E0=wp(B[k+'ForeArm']),ax=E0.clone().sub(S0),u0=ax.length();ax.normalize();
+        const pos=g.attributes.position,prox=new Float32Array(pos.count),pv=new V();
+        for(let v=0;v<pos.count;v++){pv.fromBufferAttribute(pos,v).applyMatrix4(m.matrixWorld);prox[v]=clamp(1-pv.sub(S0).dot(ax)/(.85*u0),0,1);}
+        geo.setAttribute('htProx',new THREE.BufferAttribute(prox,1));
+        const part=m.clone();part.geometry=geo;part.material=m.material.clone();
+        part.userData.stretch={value:new V()};
+        part.frustumCulled=false;part.castShadow=part.receiveShadow=false;part.renderOrder=1;
+        m.parent.add(part);parts[side].push(part);
+      }
+    }
+    m.parent.remove(m);
+  }
+  const rest=[];for(const k in B)rest.push([B[k],B[k].quaternion.clone(),B[k].position.clone()]);
+  const rb={model,bones:B};
+  const make=(side,along)=>{
+    // The handle crosses the palm at the base of the fingers, from the heel of the hand (butt)
+    // to between thumb and index (head), tilted a little toward the fingertips: the real
+    // eastern grip. "Palm" is where the fingers go when they close, measured on the rig.
+    const k=side==='L'?'Left':'Right',hand=B[k+'Hand'],I=B[`bip_${side}_Finger1`],K=B[`bip_${side}_Finger4`],
+      Md=B[k+'HandMiddle1'],tip=B[`bip_${side}_Finger22`]||B[`bip_${side}_Finger21`]||Md;
+    if(!hand||!I||!K||!Md)return null;
+    const H=wp(hand),f=wp(Md).sub(H).normalize(),across=wp(I).sub(wp(K)).normalize();
+    const t0=wp(tip);curlFingers(rb,side,1);model.updateMatrixWorld(true);
+    const palm=wp(tip).sub(t0).projectOnPlane(f).normalize();
+    for(const [bone,q,p] of rest){bone.quaternion.copy(q);bone.position.copy(p);}model.updateMatrixWorld(true);
+    const axis=across.clone().addScaledVector(f,.5).normalize();
+    const z=palm.clone().projectOnPlane(axis).normalize(),y=axis.clone().negate(),x=new V().crossVectors(y,z);
+    const Qr=new Q().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x,y,z));
+    const R0=H.clone().lerp(wp(Md),.78).addScaledVector(palm,.028).addScaledVector(axis,-along);
+    const hq=hand.getWorldQuaternion(new Q());
+    return {qi:Qr.clone().invert().multiply(hq),p:hand.worldToLocal(R0.clone())};
+  };
+  // Dominant hand just above the butt cap, the other hand above it on a two-handed backhand.
+  const grips={R:{R:make('R',.055),L:make('L',.15)},L:{L:make('L',.055),R:make('R',.15)}};
+  const len={},toFore={};
+  for(const [side,k] of [['R','Right'],['L','Left']]){
+    const a=B[k+'Arm'],b=B[k+'ForeArm'],c=B[k+'Hand'];
+    len[side]=[wp(a).distanceTo(wp(b)),wp(b).distanceTo(wp(c))];
+    toFore[side]=wp(b).sub(wp(c)).normalize().applyQuaternion(c.getWorldQuaternion(new Q()).invert());
+  }
+  model.visible=false;scene.add(model);
+  protectBall(model);
+  for(const side of ['R','L'])for(const p of parts[side])skinShade(p.material,p.userData.stretch);
+  Object.assign(fpArm,{model,bones:B,rest,rb,grips,len,toFore,parts,
+    neck:wp(B.RightArm).add(wp(B.LeftArm)).multiplyScalar(.5),ready:!!(grips.R.R&&grips.R.L)});
+}
+// Self-shadow of your own body: what is nearest the eye and the upper arm toward the shoulder sit
+// in the shade of the head and chest, warm as skin in shade is. Arithmetic only (no pass, no texture).
+function skinShade(mat,stretch){
+  const prev=mat.onBeforeCompile;
+  mat.onBeforeCompile=(sh,r)=>{
+    prev?.(sh,r);
+    sh.uniforms.htStretch=stretch;
+    sh.vertexShader='attribute float htProx;\nuniform vec3 htStretch;\nvarying float vProx;\n'+sh.vertexShader.replace('#include <skinning_vertex>',
+      '#include <skinning_vertex>\n      transformed+=htStretch*htProx;vProx=htProx;');
+    sh.fragmentShader='varying float vProx;\n'+sh.fragmentShader;
+    sh.fragmentShader=sh.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+      float htNear=smoothstep(.30,1.15,length(vViewPosition))*(1.-.45*vProx);
+      diffuseColor.rgb*=mix(vec3(.46,.38,.35),vec3(1.),htNear);`);
+  };
+  mat.customProgramCacheKey=()=>'ht-aperture-skin';
+}
+const _fq=new THREE.Quaternion(),_fv=new THREE.Vector3();
+function fpArmSolve(side,g,Qr,R0,hint,w){
+  const A=fpArm,B=A.bones,V=THREE.Vector3,Q=THREE.Quaternion,k=side==='L'?'Left':'Right',sx=side==='L'?-1:1;
+  const a=B[k+'Arm'],b=B[k+'ForeArm'],c=B[k+'Hand'],[u,v]=A.len[side];
+  const cam=fpArm.camQ;
+  // A racket looks the same turned 180° about its shaft. Choose the side of the handle a player's hand
+  // is on: palm behind the strings on this hand's forehand side (you see your knuckles), the back
+  // of the hand leading on the other side. Hysteresis on both, so a flat face never flickers.
+  const hqA=Qr.clone().multiply(g.qi),hqB=Qr.clone().multiply(_FLIP).multiply(g.qi);
+  const lateral=(R0.x-camPos.x)*sx,st=A.flip[side+'s']||(A.flip[side+'s']={fh:true});
+  if(st.fh?lateral<-.08:lateral>.02)st.fh=!st.fh;
+  const palmA=new V(0,0,1).applyQuaternion(Qr).dot(new V(0,0,-1).applyQuaternion(cam)); // palm of variant A toward the net
+  if(Math.abs(palmA)>.2)A.flip[side]=(palmA>0)!==st.fh;
+  const hq=A.flip[side]?hqB:hqA;
+  const W=R0.clone().sub(g.p.clone().applyQuaternion(hq));
+  if(w<1)W.lerp(new V(sx*.3,-.95,-.3).applyQuaternion(cam).add(camPos),1-w);
+  // Elbow: mostly low and to the side of the body (a tennis wrist is laid back, not straight); the tracked elbow wins when it is seen.
+  // The view sits behind the body, so the forearm aims at the lower outer corner of the screen,
+  // where the arm leaves the view; the wrist and the tracked elbow bend it from there.
+  // A tennis wrist is cocked: the forearm runs roughly away from the racket head, between that and
+  // the straight-wrist line of the grip. It may swing 70° around that natural line, not more.
+  const fore=A.toFore[side].clone().applyQuaternion(hq);
+  const nat=fore.clone().addScaledVector(new V(0,1,0).applyQuaternion(Qr),1.2).normalize();
+  const dir=new V(sx*.5,-.62,.05).applyQuaternion(cam).add(camPos).sub(W).normalize();
+  dir.lerp(nat,.3).normalize();
+  if(hint)dir.lerp(hint.clone().sub(W).normalize(),.3).normalize();
+  const bend=nat.angleTo(dir);
+  if(bend>1.22)dir.copy(nat).applyQuaternion(new Q().setFromAxisAngle(new V().crossVectors(nat,dir).normalize(),1.22));
+  const E=W.clone().addScaledVector(dir,v);
+  const Sv=new V(sx*.28,-.8,-.45).applyQuaternion(cam).add(camPos),toS=Sv.clone().sub(E);
+  const S=E.clone().addScaledVector(toS.clone().normalize(),u);
+  const extra=Math.max(0,toS.length()-u);
+  a.position.copy(a.parent.worldToLocal(S.clone()));a.updateMatrixWorld(true);
+  aimBone(a,b,E.clone().sub(S));
+  // Hinge: turn the upper arm about itself so the elbow bends on its own axis (Biped: flexion is -Z).
+  const d=E.clone().sub(S).normalize(),p=W.clone().sub(E).projectOnPlane(d);
+  if(p.lengthSq()>1e-6){
+    const hd=new V().crossVectors(p,d).normalize();
+    const hz=new V(0,0,1).applyQuaternion(b.getWorldQuaternion(_fq)).projectOnPlane(d).normalize();
+    applyWorldRot(a,new Q().setFromAxisAngle(d,Math.atan2(new V().crossVectors(hz,hd).dot(d),hz.dot(hd))));
+  }
+  aimBone(b,c,W.clone().sub(wp(b)));
+  // Forearm roll: half of the wrist's twist goes into the forearm, so the wrist never wrings.
+  const r=b.getWorldQuaternion(new Q()).invert().multiply(hq);
+  b.quaternion.multiply(new Q().slerp(new Q(r.x,0,0,r.w).normalize(),.75));b.updateMatrixWorld(true);
+  applyWorldRot(c,hq.clone().multiply(c.getWorldQuaternion(new Q()).invert()));
+  curlFingers(A.rb,side,1.2);
+  A.model.updateMatrixWorld(true);
+  for(const m of A.parts[side])m.userData.stretch.value.copy(m.worldToLocal(S.clone().addScaledVector(toS.normalize(),extra))).sub(m.worldToLocal(S.clone()));
+  return wp(c).distanceTo(W);
+}
+fpArm.pose=()=>fpArmPose(); // QA: time or drive one solve
+function fpArmPose(){
+  const A=fpArm;
+  if(!A.ready)return false;
+  const show=ghost.visible&&game.view==='fp';
+  A.model.visible=show;
+  if(!show)return true;
+  const side=ui.hand()==='L'?'L':'R',other=side==='R'?'L':'R',sx=side==='L'?-1:1,g=A.grips[side];
+  for(const [bone,q,p] of A.rest){bone.quaternion.copy(q);bone.position.copy(p);}
+  // The eye's frame from the view itself (not the camera, which shakes on contact).
+  A.camQ=(A.camQ||new THREE.Quaternion()).setFromRotationMatrix(_m.lookAt(camPos,camLook,UP));
+  A.model.quaternion.copy(me.root.quaternion);
+  A.model.position.set(camPos.x,camPos.y-.25,camPos.z+.07).sub(A.neck.clone().applyQuaternion(me.root.quaternion));
+  A.model.updateMatrixWorld(true);ghost.updateMatrixWorld(true);
+  const Qr=ghost.getWorldQuaternion(new THREE.Quaternion()),R0=wp(ghost);
+  let hint=null;
+  if(presented?.joints){
+    const j=side==='R'?14:13;
+    if((presented.confidence?.[j]??1)>.5)hint=presented.joints[j].clone().add(new THREE.Vector3(input.px,profile.hipHeight,input.pz-.20));
+  }
+  for(const m of A.parts[side])m.visible=true;
+  A.miss=fpArmSolve(side,g[side],Qr,R0,hint,1);
+  // Two-handed backhand: the other hand joins once the handle crosses to the backhand side, at
+  // backhand height (a forehand finish that ends high over the shoulder stays one-handed).
+  const want=ss(clamp(((camPos.x-R0.x)*sx-.02)/.22,0,1))*(1-ss(clamp((R0.y-camPos.y+.32)/.14,0,1)));
+  A.dual+=(want-A.dual)*.3;
+  const two=A.dual>.03;
+  for(const m of A.parts[other])m.visible=two;
+  if(two)fpArmSolve(other,g[other],Qr,R0,null,A.dual);
+  A.model.updateMatrixWorld(true);
+  return true;
+}
 const ballEdge=new THREE.Mesh(new THREE.SphereGeometry(BALL.R,24,16),
   new THREE.MeshBasicMaterial({color:0x30441b,side:THREE.BackSide,toneMapped:false}));
 ballMesh.add(ballEdge);
@@ -3970,7 +4147,7 @@ updateScore();
 requestAnimationFrame(loop);
 
 // חשיפה לבדיקות אוטומטיות
-window.__tennis = {attempts,proCoach,showCoachSummary,proBall,endPoint,repeatFeed,beginWarmup,trackFrame,sight,ballMesh,arm,ghost,timing,output,reach,rememberTiming,contactReach,LESSONS,lessonStart,ball,game,solveShot,predictLanding,stepBall,input,oppState,THREE,planOpp,processMeasure,remote,tracker,
+window.__tennis = {attempts,proCoach,showCoachSummary,proBall,endPoint,repeatFeed,beginWarmup,trackFrame,sight,ballMesh,arm,fpArm,ghost,timing,output,reach,rememberTiming,contactReach,LESSONS,lessonStart,ball,game,solveShot,predictLanding,stepBall,input,oppState,THREE,planOpp,processMeasure,remote,tracker,
   camera,me,realBodies,wp,predictMeet,drawCam,sounds,use3D,profile,clock,physics,motion,flight,checkStroke,receivePose,configureAssist,tryStroke,oppHit,startFeed,mouseSwing,cam,liveTrack,
   onBallEvent,commitContact,frameAt,recordBall,play,resetTracking,audioInit,sfx,pair: startDisplayLink};
 window.__opp=opp;
