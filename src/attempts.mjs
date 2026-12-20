@@ -170,7 +170,7 @@ export async function attachments(log,rows){
     info.push({...d,filename});
     if(blob)files.push(new File([blob],filename,{type:d.mime}));
   }
-  const report={version:'2.7.1',units:'m, ms, m/s',flightColumns:['ms','x','y','z','vx','vy','vz'],
+  const report={version:'2.7.2',units:'m, ms, m/s',flightColumns:['ms','x','y','z','vx','vy','vz'],
     landmarks:[11,12,13,14,15,16,23,24,25,26,27,28],attempts:info};
   files.push(new File([JSON.stringify(report)],'tennis-report.json',{type:'application/json'}));
   const summary=info.map(d=>d.number+'. '+label(d)+' · '+d.poses.length+' דגימות · '+d.invalid+' חסרות'+

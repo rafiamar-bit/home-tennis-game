@@ -184,7 +184,7 @@ body:not(.focus) #recLamp{display:none}
 </section>
 <section id="controls" class="panel">
   <button id="menuClose" type="button" aria-label="סגירה" title="סגירה">✕</button>
-  <div class="overline" dir="ltr"><i></i> HOME TENNIS &nbsp; / &nbsp; 2.7.1</div>
+  <div class="overline" dir="ltr"><i></i> HOME TENNIS &nbsp; / &nbsp; 2.7.2</div>
   <h1>עולים למגרש</h1>
   <p id="intro">כשהסימון הופך לירוק, הנף את המחבט קדימה. בעשרת כדורי החימום המשחק מתאים את התזמון לתנועה שלך.</p>
   <button id="quick" class="primary">התחל אימון עם מצלמה והקלטה</button>
@@ -1606,7 +1606,27 @@ const ghost = makeRacket(1); ghost.visible = true; scene.add(ghost);
 /* =========================================================
    4. כדור ופיזיקה: כבידה, גרר אוויר, אפקט מגנוס, קפיצה עם חיכוך
    ========================================================= */
-const ballMesh = new THREE.Mesh(new THREE.SphereGeometry(BALL.R,28,22),new THREE.MeshStandardMaterial({color:0xdaff12,roughness:.94,emissive:0x839b02,toneMapped:false}));
+// A real tennis ball: optic-yellow felt with the white curved seam, so spin
+// and rotation are visible as it comes at you. Painted once on a canvas.
+function ballTexture(){
+  const W=512,H=256,c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');
+  g.fillStyle='#d4f025';g.fillRect(0,0,W,H);
+  const img=g.getImageData(0,0,W,H),d=img.data;
+  for(let i=0;i<d.length;i+=4){const n=(Math.random()-.5)*34;d[i]+=n;d[i+1]+=n;d[i+2]+=n*.4;}
+  g.putImageData(img,0,0);
+  const a=.75,b=.25,cz=2*Math.sqrt(a*b),pts=[];
+  for(let k=0;k<=720;k++){
+    const t=k/720*Math.PI*2,x=a*Math.cos(t)+b*Math.cos(3*t),y=a*Math.sin(t)-b*Math.sin(3*t),z=cz*Math.sin(2*t),l=Math.hypot(x,y,z);
+    pts.push([(Math.atan2(x/l,z/l)/(2*Math.PI)+.5)*W,(Math.acos(y/l)/Math.PI)*H]);
+  }
+  for(const [w,col] of [[11,'rgba(120,140,40,.55)'],[6.5,'#f4f6ee']]){
+    g.strokeStyle=col;g.lineWidth=w;g.lineCap='round';
+    for(let k=1;k<pts.length;k++){const p=pts[k-1],q=pts[k];if(Math.abs(p[0]-q[0])>W/2)continue;g.beginPath();g.moveTo(p[0],p[1]);g.lineTo(q[0],q[1]);g.stroke();}
+  }
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;return t;
+}
+const ballMap=ballTexture();
+const ballMesh = new THREE.Mesh(new THREE.SphereGeometry(BALL.R,32,24),new THREE.MeshStandardMaterial({map:ballMap,emissiveMap:ballMap,color:0xffffff,roughness:.96,emissive:0xb8c860,emissiveIntensity:.55,toneMapped:false}));
 ballMesh.castShadow = false; scene.add(ballMesh); // the blob below is the only ball shadow
 const shadowBlob = new THREE.Mesh(new THREE.CircleGeometry(.06, 16), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .35, depthWrite: false }));
 shadowBlob.rotation.x = -Math.PI / 2; scene.add(shadowBlob);
@@ -2228,7 +2248,7 @@ function renderCourt(dt){
     const size=Math.max(clamp(dist/12,1,2),clamp(innerHeight*.009,5.5,11)/Math.max(px,1e-3));
     ballMesh.scale.setScalar(size);
     const age=lastImpact?game.time-lastImpact.at:9;
-    ballMesh.material.emissiveIntensity=age<.05?1.6:1;
+    ballMesh.material.emissiveIntensity=age<.05?1.1:.55;
     trail.material.opacity=clamp((ball.v.length()-6)*.023,0,.32);
   }
   const elapsed=game.time-(bounceMark.userData.start??-1);
