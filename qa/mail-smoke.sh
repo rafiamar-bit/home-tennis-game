@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Disposable emulator only. The production app stays unmodified. Two temporary
-# packages exercise WebView recording, IndexedDB, the mail intent and URI grants.
+# packages exercise WebView persistence, IndexedDB, the mail intent and URI grants.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ "${1:-}" != "build-only" ]]; then
@@ -37,8 +37,7 @@ XML
 target="$scratch/probe/assets"
 cp src/attempts.mjs "$target/attempts.js"
 echo player@example.invalid > "$target/recipient.txt"
-# Reuse the actual controls. Request the fake camera independently of the pose
-# model because the emulator's test pattern contains no tennis player.
+cp qa/mail-fixture.webm "$target/fixture.webm"
 sed -e '/^<script/d' -e '/^<\/body>/d' index.html > "$target/index.html"
 cat >> "$target/index.html" <<'HTML'
 <script type="module">
@@ -47,28 +46,18 @@ const wait=t=>new Promise(r=>setTimeout(r,t));
 try{
   const log=new Attempts();
   archiveUI(log,()=>{});
-  // The installed release already exercised the emulator camera. Keep this
-  // second test independent of that driver and supply a moving test pattern.
-  const view=document.createElement('canvas');
-  view.width=240;view.height=160;
-  const pen=view.getContext('2d');
-  let n=0;
-  const draw=()=>{
-    pen.fillStyle='#316550';pen.fillRect(0,0,240,160);
-    pen.fillStyle='#fffc80';pen.fillRect(n++*8%230,75,10,10);
-  };
-  draw();
-  const stream=view.captureStream(10),anim=setInterval(draw,100);
-  console.log('TennisQA starting video');
+  // Use a synthetic moving dot to isolate persistence and URI delivery from
+  // the emulator's optional VP8 encoder. Never bundle real camera recordings.
+  const response=await fetch('./fixture.webm');
+  if(!response.ok)throw Error('No fixture');
+  const clip=new Blob([await response.arrayBuffer()],{type:'video/webm'});
   log.enable(true);
-  log.begin({},stream);
+  log.begin({},null);
+  log.active.video=Promise.resolve(clip);
   log.sample(performance.now(),{visible:false},null);
-  await wait(2200);
   await log.end('lost');
-  clearInterval(anim);
-  for(const track of stream.getTracks())track.stop();
   const [row]=await log.list();
-  if(!row?.bytes)throw Error('Missing emulated video.');
+  if(!clip.size||row?.bytes!==clip.size)throw Error('Missing emulated video.');
   console.log('TennisQA saved video '+row.bytes);
   document.getElementById('archive').click();
   for(let i=0;!document.getElementById('attemptList').children.length&&i<80;i++)await wait(80);
