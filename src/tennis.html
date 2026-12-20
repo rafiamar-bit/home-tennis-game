@@ -623,14 +623,31 @@ function animateHuman(h, dt) {
   let spY = 0, spZ = 0, hipY = 0;
   if (a.swing >= 0) {
     a.swing += dt / a.swingDur;
-    const c = swingPhase(a);
-    if (!a.contactDone && c >= .5) { a.contactDone=true;a.fire=true; }
+    const serve = a.swingType === 'serve';
+    const c = serve ? Math.min(1, a.swing) : swingPhase(a);
+    if (!a.contactDone && c >= (serve ? .62 : .5)) { a.contactDone=true;a.fire=true; }
     // Kinetic chain: hips lead the trunk by about 35 ms, the arm trails it.
     const s = Math.max(0, c - .025);
     const trunk = a.swingType === 'fh' ? [[0, 0], [.3, -1.25], [.5, .15], [.8, 1.1], [1, 0]] : [[0, 0], [.3, 1.35], [.5, .1], [.8, -1.0], [1, 0]];
     hipY = .5 * keyf(Math.min(1, c + .03), trunk);
     spY = keyf(c, trunk);
-    if (a.swingType === 'fh') {
+    if (serve) {
+      // Serve: toss with the left arm, trophy position (racket behind the head, knees loaded, back arched),
+      // drive up to full reach at contact, then pronate and finish across the body.
+      spY = keyf(c, [[0, -.3], [.3, -1.0], [.5, -1.05], [.62, 0], [.8, .7], [1, .2]]); hipY = .45 * spY;
+      h.spine.rotation.x = keyf(c, [[0, .12], [.3, -.05], [.5, -.32], [.62, .02], [.8, .55], [1, .2]]);
+      rx = keyf(c, [[0, -.5], [.3, -1.3], [.5, -2.3], [.62, -3.05], [.8, -1.0], [1, -.6]]);
+      rz = keyf(c, [[0, -.25], [.3, -1.0], [.5, -1.05], [.62, -.12], [.8, .35], [1, .1]]);
+      ry = keyf(c, [[0, 0], [.5, -.3], [.62, .2], [.8, .8], [1, .3]]);
+      rEl = keyf(c, [[0, -.7], [.3, -1.1], [.5, -2.0], [.58, -.6], [.62, -.05], [.8, -.5], [1, -.8]]);
+      lx = keyf(c, [[0, -.6], [.3, -2.9], [.5, -2.6], [.62, -1.2], [.8, -.5], [1, -.6]]);
+      lz = keyf(c, [[0, .3], [.3, .15], [.5, .2], [.62, .55], [.8, .5], [1, .35]]);
+      lEl = keyf(c, [[0, -.9], [.3, -.05], [.5, -.25], [.62, -1.4], [.8, -1.5], [1, -1.0]]);
+      const knee = keyf(c, [[0, .25], [.3, .35], [.5, .85], [.6, .1], [.68, .15], [.8, .45], [1, .3]]);
+      h.lKn.rotation.x = h.rKn.rotation.x = knee; h.lHip.rotation.x = h.rHip.rotation.x = -knee * .5;
+      h.hips.position.y = .9 - knee * .11 + Math.max(0, Math.sin((c - .56) / .16 * Math.PI)) * (c > .56 && c < .72 ? .07 : 0);
+      if (a.swing >= 1) { a.swing = -1; }
+    } else if (a.swingType === 'fh') {
       rz = keyf(s, [[0, -.25], [.3, -1.1], [.5, -1.25], [.8, -.6], [1, -.25]]);
       rx = keyf(s, [[0, rx], [.3, .45], [.45, -.2], [.5, -.75], [.8, -1.9], [1, rx]]);
       ry = keyf(s, [[0, 0], [.3, -.4], [.5, .2], [.8, .9], [1, 0]]);
@@ -645,11 +662,21 @@ function animateHuman(h, dt) {
       lx = keyf(s, [[0, lx], [.3, -1.0], [.5, -.3], [.8, .3], [1, lx]]);
       lz = keyf(s, [[0, lz], [.3, -.2], [.5, .2], [.8, .9], [1, lz]]);
     }
+    if (!serve) {
     spZ = Math.sin(c * Math.PI) * .08 * (a.swingType === 'fh' ? 1 : -1);
     // Load the legs in the backswing, drive up through contact.
     const load = keyf(c, [[0, 0], [.3, .32], [.5, .12], [.8, 0], [1, 0]]);
     h.lKn.rotation.x += load; h.rKn.rotation.x += load; h.hips.position.y -= load * .09;
     if (a.swing >= 1) { a.swing = -1; }
+    }
+  }
+  // Lunge: when the ball is out of reach, a long last step, hips drop, the trunk leans to the ball.
+  a.lungeAmt = (a.lungeAmt || 0) + ((a.lunge || 0) - (a.lungeAmt || 0)) * Math.min(1, dt * 9);
+  const lg = a.lungeAmt, ls = a.lungeSide || 1;
+  if (lg > .01) {
+    h.hips.position.y -= .16 * lg; h.lKn.rotation.x += .55 * lg; h.rKn.rotation.x += .55 * lg;
+    h.lHip.rotation.z += .32 * lg; h.rHip.rotation.z -= .32 * lg; h.lHip.rotation.x -= .25 * lg; h.rHip.rotation.x -= .25 * lg;
+    spZ += -.24 * lg * ls; h.spine.rotation.x += .12 * lg;
   }
   h.hips.rotation.set(0, hipY, 0);
   h.spine.rotation.y = spY - hipY; h.spine.rotation.z = spZ;
@@ -1924,6 +1951,11 @@ function oppHit(fromP, isFeed) {
       goal.position.set(-sign*1.85,.018,-8.65);
       game.direction=sign;
     }
+  } else if (isFeed === 'serve') {
+    // Serve: cross-court into the service box, faster and with more spin as the level rises.
+    const box = fromP.x >= 0 ? -1 : 1;
+    target = new THREE.Vector3(box * (.7 + Math.random() * (2.4 + lv.spread * .3)), 0, 4.3 + Math.random() * (1.2 + .4 * (1 - lv.oppErr)));
+    speed = lv.oppSpeed * (1.12 + Math.random() * .12); spin = 220 + Math.random() * 120;
   } else {
     const err = lv.oppErr;
     const aimX = (Math.random() < .5 ? -1 : 1) * (.68 + Math.random() * (lv.spread-.68));
@@ -1949,8 +1981,20 @@ function startFeed() {
   opp.root.position.set(startX, 0, -PLAYER_BASE_Z);
   game.rally = { lastHitter: null, bounces: 0, net: false, shot: null, hits: 0 };
   oppState.plan = null;
-  const type = 'fh';
   oppState.reach = null;
+  if (game.mode === 'match') {
+    // Overhead serve with a visible toss. The ball is struck where the toss peaks.
+    const face = opp.root.quaternion;
+    game.toss = { c: opp.root.position.clone().add(new THREE.Vector3(-.28, 2.72, .5).applyQuaternion(face)), from: null };
+    startSwing(opp, 'serve', 1.45, () => {
+      const p = game.toss.c.clone(); game.toss = null;
+      game.phase = 'live';
+      if (!oppHit(p, 'serve')) { game.phase = 'point'; game.timer = .6; }
+    });
+    oppState.reach = { p: game.toss.c.clone(), at: game.time + .62 * 1.45, serve: true }; // the strings meet the toss at its contact point
+    return;
+  }
+  const type = 'fh';
   startSwing(opp, type, .8, () => {
     const head=wp(opp.racket,0,-physics.rim.offset,0);
     const p=Number.isFinite(head.y)&&head.y>.48&&head.y<1.5?head:opp.root.position.clone().add(new THREE.Vector3(-.65,1,.5));
@@ -2138,7 +2182,7 @@ function play(mode){
   game.demo=false;mouseFrame=null;forecast=null;byId('hear').hidden=true;
 
   game.stage=game.targets=game.streak=game.misses=0;
-  game.lesson=null;
+  game.lesson=null;game.toss=null;
   game.feedbackUntil=0;byId('feedback').hidden=true;
   byId('banner').textContent='';bannerT=0;
   ball.active=false;opp.anim.onContact=null;oppState.plan=null;
@@ -2345,12 +2389,16 @@ function loop(now) {
       if (!pl.started && game.time >= pl.hitAt - .75) {
         pl.started = true;
         startSwing(opp, pl.fh ? 'fh' : 'bh', 0, null, pl.hitAt - game.time);
+        // If she cannot get there in time at full speed, she will lunge for it.
+        const left = Math.hypot(opp.root.position.x - pl.stand.x, opp.root.position.z - pl.stand.z) - ui.level().oppRun * (pl.hitAt - game.time) * .8;
+        pl.lunge = left > .1; if (pl.lunge) { opp.anim.lunge = 1; opp.anim.lungeSide = Math.sign(pl.p.x - opp.root.position.x) || 1; }
         oppState.reach = { p: pl.p.clone(), at: pl.hitAt }; // the strings are steered onto this point at this time
       }
       if (game.time >= pl.hitAt) {
         const reachD = Math.hypot(opp.root.position.x - pl.stand.x, opp.root.position.z - pl.stand.z);
         oppState.plan = null;
-        if (reachD < ui.level().oppReach) {
+        if (pl.lunge) opp.anim.lungeOff = game.time + .35; // hold the lunge through the follow-through
+        if (reachD < ui.level().oppReach + (pl.lunge ? .5 : 0)) {
           if (oppState.reach) oppState.reach.p.copy(ball.p); // the exact point where the ball is struck
           oppHit(ball.p.clone(), false);
         }
@@ -2384,6 +2432,7 @@ function loop(now) {
     if (!waiting) oppState.vel.add(dv);
     opp.root.position.addScaledVector(oppState.vel, waiting?0:dt);
     opp.anim.speed = oppState.vel.length();
+    if (opp.anim.lungeOff && game.time > opp.anim.lungeOff) { opp.anim.lunge = 0; opp.anim.lungeOff = 0; }
     // Short lateral moves: side shuffle facing the net. Longer moves: turn and run, square up again before the shot.
     const shuffleWant = lateral && dist < 2.5 ? 1 : 0;
     opp.anim.shuffle = (opp.anim.shuffle || 0) + (shuffleWant - (opp.anim.shuffle || 0)) * Math.min(1, dt * 8);
@@ -2398,7 +2447,7 @@ function loop(now) {
     if (game.rally.lastHitter === 'me') opp._split = false;
   }
   // Contact is locked to game time, so the forward swing peaks exactly when the ball arrives, at any frame rate.
-  if (oppState.reach && opp.anim.swing >= 0) opp.anim.swing = clamp((opp.anim.lead - (oppState.reach.at - game.time)) / opp.anim.swingDur, 0, .999);
+  if (oppState.reach && opp.anim.swing >= 0 && opp.anim.swingType !== 'serve') opp.anim.swing = clamp((opp.anim.lead - (oppState.reach.at - game.time)) / opp.anim.swingDur, 0, .999);
   animateHuman(opp, waiting?0:dt);
   // Reach: in the last 200 ms the hitting arm steers the strings onto the ball, then releases into the follow-through.
   if (oppState.reach) {
@@ -2415,7 +2464,7 @@ function loop(now) {
         opp.root.updateMatrixWorld(true);
         const from = wp(opp.sweet);
         // Elbow stays low and slightly behind the shoulder, as in a real drive, blended in with the reach.
-        const sh = wp(opp[k + 'Sh']), low = sh.clone().add(new THREE.Vector3(k === 'r' ? -.12 : .12, -.5, -.18).applyQuaternion(opp.root.quaternion));
+        const sh = wp(opp[k + 'Sh']), low = sh.clone().add((opp.anim.swingType === 'serve' ? new THREE.Vector3(k === 'r' ? -.35 : .35, .15, -.1) : new THREE.Vector3(k === 'r' ? -.12 : .12, -.5, -.18)).applyQuaternion(opp.root.quaternion));
         placeChain(opp[k + 'Sh'], opp[k + 'El'], opp.sweet, from.lerp(rc.p, w), wp(opp[k + 'El']).lerp(low, w));
         opp.root.updateMatrixWorld(true);
         if (first) game.oppGap = wp(opp.racket, 0, -physics.rim.offset, 0).distanceTo(rc.p); // QA: strings to ball at contact, metres
@@ -2463,6 +2512,20 @@ function loop(now) {
   goal.visible=coach() && game.phase==='live';
   // הכדור, הצל והשובל
   ballMesh.visible = ball.active; shadowBlob.visible = ball.active; trail.visible = ball.active;
+  if (game.toss && !ball.active && opp.anim.swingType === 'serve' && opp.anim.swing >= 0) {
+    // Toss: in the left hand until release at 30 %, then a ballistic arc that peaks 0.3 m above contact.
+    const c = Math.min(1, opp.anim.swing), tz = game.toss, hand = wp(opp.lHand);
+    if (c < .3) { tz.from = hand; ballMesh.position.copy(hand); }
+    else {
+      const from = tz.from || hand, u = clamp((c - .3) / .32, 0, 1), apex = tz.c.y + .3;
+      ballMesh.position.lerpVectors(from, tz.c, u);
+      // Parabola through release (u=0) and contact (u=1) with its apex at u=.78.
+      const m = .78, A = (from.y - apex) / (m * m), B = (tz.c.y - apex) / ((1 - m) * (1 - m));
+      ballMesh.position.y = u < m ? apex + A * (u - m) ** 2 : apex + B * (u - m) ** 2;
+    }
+    ballMesh.visible = shadowBlob.visible = true;
+    shadowBlob.position.set(ballMesh.position.x, .006, ballMesh.position.z);
+  }
   if (ball.active) {
     ballMesh.position.copy(ball.p);
     shadowBlob.position.set(ball.p.x, .006, ball.p.z);
