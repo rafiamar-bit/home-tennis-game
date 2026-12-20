@@ -1,0 +1,40 @@
+# assemble-2-5-0.yml
+name: Verify the signed Home Tennis Motion package
+on:
+  push:
+    branches: [main]
+    paths: ['android/release-2.5.0/**']
+permissions: {}
+jobs:
+  assemble:
+    if: github.repository == 'rafiamar-bit/home-tennis-game' && github.event.before == 'e50c1eb9038960f5812d087ae5c988912d916ec6'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 12
+          sparse-checkout: android/release-2.5.0
+      - name: Reconstruct the exact signed APK from the verified base
+        shell: bash
+        run: |
+          set -euo pipefail
+          git show 21b8ad2432571f4f2fff7aa6de0f01f79deac24f:HomeTennis.apk > "$RUNNER_TEMP/HomeTennis.apk"
+          cd "$RUNNER_TEMP"
+          echo '67205fb4c8cc9e624c631b2a5e4d993a0c8cb20598fda7cd7751a0ec9b658504  HomeTennis.apk' | sha256sum --check -
+          git apply --binary "$GITHUB_WORKSPACE/android/release-2.5.0/signed.diff"
+          echo '3cdf48e5ba4210682615ea872138ed6970cc5c603ba516de29c0864e89d9b58d  HomeTennis.apk' | sha256sum --check -
+      - name: Store the verified blob for the release commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          { printf '{"encoding":"base64","content":"'; base64 -w0 HomeTennis.apk; printf '"}'; } > apk.json
+          actual=$(gh api --method POST "repos/$GITHUB_REPOSITORY/git/blobs" --input apk.json --jq '.sha')
+          test "$actual" = "bdf1736b31b044b39b38a89e887b44e63f3450c0"
+          echo "Verified HomeTennis.apk as $actual"
