@@ -67,10 +67,16 @@ jobs:
           test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
-          adb install -g HomeTennis.apk
+          # Limit software rasterisation to a phone-sized landscape surface.
+          adb shell wm size 540x1080
+          adb shell wm density 210
+          adb install HomeTennis.apk
           if ! python3 -u qa/android-smoke.py; then
             adb shell dumpsys window | grep 'mCurrentFocus' || true
-            adb shell cat /sdcard/tennis.xml | head -c 3000 || true
+            adb shell dumpsys webviewupdate | head -10 || true
+            adb shell cmd appops get com.rafiamar.hometennis.motion CAMERA || true
+            adb shell dumpsys media.camera | head -20 || true
+            adb logcat -d | grep -Ei 'chromium|CameraService|CameraDevice|CameraProvider|FATAL EXCEPTION' | tail -50 || true
             adb shell dumpsys media.camera | grep -E 'CONNECT|hometennis' | head -20 || true
             adb logcat -b crash -d | tail -20
             exit 1
