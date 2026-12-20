@@ -181,7 +181,7 @@ globalThis.makeTennisTracking = function makeTennisTracking(THREE, physics) {
     reset(){
       this.depthHistory=[];this.initial=[];this.foot=null;this.neutralHip=.97;this.ready=false;this.anchor=.5;this.height=.25;
       this.hipHeight=.97;this.base={};this.x=0;this.z=12.2;
-      this.last=null;this.v=new V();this.armSpeed=0;this.swing=0;
+      this.last=null;this.v=new V();this.armSpeed=0;this.swing=0;this.gaps=[];
     }
     gap(){this.depthHistory.length=0;this.last=null;this.v.set(0,0,0);this.armSpeed=0;if(!this.ready)this.initial.length=0;}
     read(m,t,quiet){
@@ -226,7 +226,11 @@ globalThis.makeTennisTracking = function makeTennisTracking(THREE, physics) {
       this.z+=clamp((z-this.z)*(1-Math.exp(-dt*(crouch?3.1:9))),-dt*5,dt*5);
       this.hipHeight=mix(this.hipHeight,this.neutralHip+clamp(hipChange,-.24,.13),1-Math.exp(-dt*12));
       const prev=this.last,delta=prev?(t-prev.t)/1000:0;
-      const consecutive=prev && delta>.005 && delta<.135;
+      // A phone camera over Wi-Fi delivers 7-11 poses a second. Join samples
+      // up to about twice the running interval, never above 300 ms.
+      if(prev&&delta>0&&delta<.6){this.gaps.push(delta);if(this.gaps.length>15)this.gaps.shift();}
+      const usual=this.gaps.length>=4?median(this.gaps):.033;
+      const consecutive=prev && delta>.005 && delta<Math.min(.30,Math.max(.135,2.2*usual));
       const wristRate=consecutive?wr.distanceTo(prev.wr)/delta:0;
       if(consecutive && wristRate>25){this.gap();return null;}
       this.armSpeed=mix(this.armSpeed,wristRate,.65);

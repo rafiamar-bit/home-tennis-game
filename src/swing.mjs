@@ -18,8 +18,8 @@ export class StrokeWindow {
       // A sustained 5-8 Hz tracker is different from a lost burst at 30 Hz.
       // Require multiple matching intervals before interpreting a slow stroke.
       const cadence=this.intervals.slice(-4).sort((a,b)=>a-b);
-      const regular=cadence.length>=2&&gap<1.85*cadence[cadence.length>>1]+12;
-      if(cur.hand!==prev.hand||gap>265||(gap>=135&&!regular)){
+      const regular=cadence.length>=2&&gap<2.2*cadence[cadence.length>>1]+20;
+      if(cur.hand!==prev.hand||gap>340||(gap>=135&&!regular)){
         a.length=0;this.lastSwing=null;
       }
       this.intervals.push(gap);
@@ -31,9 +31,9 @@ export class StrokeWindow {
     let i=a.length-2;
     while(i>0&&cur.t-a[i].t<67&&cur.t-a[i-1].t<=123)i--;
     const first=a[i],dt=(cur.t-first.t)*.001;
-    if(dt<.036||dt>.265)return false;
+    if(dt<.036||dt>.34)return false;
     const move=cur.wr.clone().sub(first.wr),length=move.length();
-    if(length<.075||length>.99||length/dt>14)return false;
+    if(length<.075||length>1.45||length/dt>14)return false;
     const velocity=move.divideScalar(dt),speed=velocity.length();
     if(speed<.78)return false;
     // Require a real change of wrist position relative to the hips. A
@@ -56,7 +56,7 @@ export class StrokeWindow {
     const a=this.lastSwing;
     if(!a||!meet||meet.v.z<1||meet.p.y<.30||meet.p.y>2.15)return null;
     const error=a.t-meet.t,side=Math.sign(meet.p.x-a.x)||1;
-    const tolerance=training?210:145;
+    const tolerance=training?250:145;
     if(Math.abs(error)>tolerance||Math.abs(meet.p.x-a.x)>1.45)return null;
     if((a.center.x-a.x)*side<.08||(a.grip.x-a.x)*side<-.24)return null;
     const across=a.velocity.x*side;

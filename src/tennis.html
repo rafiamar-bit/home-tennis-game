@@ -147,7 +147,7 @@ body:not(.focus) #recLamp{display:none}
 </header>
 <div id="strike" hidden></div><div id="landing" hidden></div><button id="hear" hidden>הפעל צליל</button><div id="cue" role="status"></div><div id="banner"></div>
 <section id="controls" class="panel">
-  <div class="overline" dir="ltr"><i></i> HOME TENNIS &nbsp; / &nbsp; 2.5.1</div>
+  <div class="overline" dir="ltr"><i></i> HOME TENNIS &nbsp; / &nbsp; 2.5.2</div>
   <h1>עולים למגרש</h1>
   <p id="intro">כשהסימון הופך לירוק, הנף את המחבט קדימה. בעשרת כדורי החימום המשחק מתאים את התזמון לתנועה שלך.</p>
   <button id="quick" class="primary">התחל אימון עם מצלמה והקלטה</button>
@@ -1484,7 +1484,7 @@ function tryBackground(ticket){
         tracker.inferenceMs=data.cost;tracker.deliveryMs=elapsed;
         // Slow vision can still initialise a stance and display the preview.
         // Late frames are never used for retrospective scoring.
-        if(elapsed>320&&incoming()){attempts.sample(performance.now(),{age:elapsed},null);timing.losses++;game.rally.uncertain=true;return;}
+        if(elapsed>420&&incoming()){attempts.sample(performance.now(),{age:elapsed},null);timing.losses++;game.rally.uncertain=true;return;}
         const m=data.body.landmarks?.length?measure(data.body,job.dt,job.start,data.frame,data.hands):{visible:false};
         if(job.epoch===tracker.epoch)completeFrame(m,job.dt,job.start,job.age,data.frame);
       }catch(e){console.warn('Frame unavailable',e);fail();}
@@ -1655,19 +1655,26 @@ function configureAssist(enable){
   if(game.rally.stroke)game.rally.stroke.clear();
 }
 byId('bAssist').onclick=()=>configureAssist(!assist());
+// Pose cadence. A phone over the home network delivers 7-11 poses a second, so
+// a fixed 110 ms gap rule marked almost every ball as "tracking lost".
+const cadence={gaps:[],median:33,last:0,
+  note(t){if(this.last&&t>this.last&&t-this.last<600){this.gaps.push(t-this.last);if(this.gaps.length>15)this.gaps.shift();
+    this.median=[...this.gaps].sort((a,b)=>a-b)[this.gaps.length>>1];}this.last=t;},
+  lost(){return Math.max(260,2.2*this.median);}};
 function processMeasure(m,now){
   if(!motion.valid(m)){
     attempts.sample(now,m,null);
-    if(incoming()&&now-tracker.lastSeen>115)game.rally.stroke?.clear();
+    if(incoming()&&now-tracker.lastSeen>cadence.lost()+80)game.rally.stroke?.clear();
     tracker.stillSince=0;
-    if(incoming()&&game.cameraExpected&&Math.abs(input.pz-ball.p.z)<3.7&&now-tracker.lastSeen>100)game.rally.uncertain=true;
-    if(now-tracker.lastSeen>155){profile.gap();tracker.visible=false;}
+    if(incoming()&&game.cameraExpected&&Math.abs(input.pz-ball.p.z)<3.7&&now-tracker.lastSeen>cadence.lost())game.rally.uncertain=true;
+    if(now-tracker.lastSeen>Math.max(155,cadence.lost())){profile.gap();tracker.visible=false;}
     return;
   }
   const stamp=clock.stamp(m,now);
   if(stamp===null){attempts.sample(now,m,null);return;}
   const prior=profile.last,established=profile.ready;
-  if(tracker.lastSeen&&now-tracker.lastSeen>(profile.ready?(guided()?280:200):1550)){
+  cadence.note(stamp);
+  if(tracker.lastSeen&&now-tracker.lastSeen>(profile.ready?Math.max(guided()?280:200,cadence.lost()+40):1550)){
     profile.gap();game.rally.stroke?.clear();
   }
   if(profile.last?.hand&&profile.last.hand!==m.hand)profile.gap();
@@ -1677,7 +1684,7 @@ function processMeasure(m,now){
   attempts.sample(now,m,pair?.current,stamp);
   timing.pose(stamp+clock.screen,m.age??clock.camera,clock.network);
   if(established&&game.cameraExpected&&incoming()&&Math.abs(input.pz-ball.p.z)<3.7&&
-     (!pair||(prior&&(!pair.previous||stamp-prior.t>110)))){
+     (!pair||(prior&&(!pair.previous||stamp-prior.t>cadence.lost())))){
     game.rally.uncertain=true;timing.losses++;
   }
   if(!pair||!pair.previous||profile.armSpeed>1.65)tracker.stillSince=0;
@@ -2110,7 +2117,7 @@ function tryStroke(time){
 }
 function checkStroke(prev,cur){
   const dt=(cur.t-prev.t)/1000;
-  if(!incoming()||dt<=0||dt>.135)return false;
+  if(!incoming()||dt<=0||dt>Math.min(.30,Math.max(.135,2.2*cadence.median/1000)))return false;
   const a=frameAt(prev.t),b=frameAt(cur.t);
   if(!a||!b||b.v.z<=0)return false;
   // Split at each simulated step so bounce and spin changes are represented
@@ -2510,6 +2517,13 @@ function showMiss(){
   if(game.rally.uncertain){fbTip.textContent='חסרות דגימות תנועה ליד הכדור';return;}
   if(guided()&&game.rally.stroke&&!game.rally.stroke.lastSwing){
     fbTip.textContent='לא זוהתה תנופה. כשהסימון ירוק, הנף קדימה ולרוחב הגוף';return;
+  }
+  // Most misses on a phone camera were swings that finished before the ball arrived.
+  const st=game.rally.stroke,sw=st?.lastSwing,meet=st?.meet;
+  if(sw&&meet&&Math.abs(sw.t-meet.t)>120){
+    const ms=Math.round(Math.abs(sw.t-meet.t)/10)*10;
+    fbTip.textContent=sw.t<meet.t?`מוקדם ב-${ms}ms. חכה שהכדור יקפוץ ויעלה, ורק אז הנף`:`מאוחר ב-${ms}ms. התחל את התנופה כשהכדור קופץ`;
+    return;
   }
   if(!m){fbTip.textContent='הכדור עבר בלי לפגוש את המחבט';return;}
   const d=m.delta;
