@@ -36,7 +36,17 @@ jobs:
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
           image='system-images;android-35;google_apis;x86_64'
           sdkmanager "$image" 'emulator' > "$RUNNER_TEMP/sdk.log"
-          echo no | avdmanager create avd --name tennis --package "$image"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --name tennis --package "$image" --device pixel_4
+          avdmanager list avd
+          if ! test -f "$ANDROID_AVD_HOME/tennis.ini"; then
+            avd_ini=$(find "$HOME" "$RUNNER_TEMP" -type f -name 'tennis.ini' -print -quit)
+            test -n "$avd_ini"
+            export ANDROID_AVD_HOME="$(dirname "$avd_ini")"
+          fi
+          "$ANDROID_HOME/emulator/emulator" -list-avds
           adb start-server
           # Only this runner group needs the disposable VM's KVM device.
           if ! test -w /dev/kvm; then
@@ -58,4 +68,10 @@ jobs:
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
           adb install -g HomeTennis.apk
-          python3 qa/android-smoke.py
+          if ! python3 -u qa/android-smoke.py; then
+            adb shell dumpsys window | grep 'mCurrentFocus' || true
+            adb shell cat /sdcard/tennis.xml | head -c 3000 || true
+            adb shell dumpsys media.camera | grep -E 'CONNECT|hometennis' | head -20 || true
+            adb logcat -b crash -d | tail -20
+            exit 1
+          fi
