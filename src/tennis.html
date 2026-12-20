@@ -135,6 +135,7 @@ body:not(.focus) #recLamp{display:none}
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
 </script>
 <script src="models/athlete_model.js"></script>
+<script src="models/athlete_clips.js"></script>
 <script src="physics.js"></script>
 <script src="tracking.js"></script>
 <script src="camera.js"></script>
@@ -689,7 +690,7 @@ function animateHuman(h, dt) {
   a.phase += Math.PI * 2 * a.speed * dt / (.9 + .22 * a.speed);
   a.idle = (a.idle || 0) + dt;
   const move = Math.min(a.speed / 5, 1), sh = a.shuffle || 0;
-  const run = move * (1 - sh), side = move * sh;
+  const run = move * (1 - sh) * (1 - (a.mocap || 0)), side = move * sh;
   const ready = 1 - move;
   const sp = Math.sin(a.phase), cp = Math.cos(a.phase);
   // Ready stance: breathing and a light weight shift between the feet.
@@ -711,11 +712,12 @@ function animateHuman(h, dt) {
   if (a.swing >= 0) {
     a.swing += dt / a.swingDur;
     const serve = a.swingType === 'serve';
-    const c = serve ? Math.min(1, a.swing) : swingPhase(a);
+    const c = serve ? Math.min(1, a.swing) : swingPhase(a); a.c = c;
     if (!a.contactDone && c >= (serve ? .62 : .5)) { a.contactDone=true;a.fire=true; }
     // Kinetic chain: hips lead the trunk by about 35 ms, the arm trails it.
     const s = Math.max(0, c - .025);
-    const trunk = a.swingType === 'fh' ? [[0, 0], [.3, -1.25], [.5, .15], [.8, 1.1], [1, 0]] : [[0, 0], [.3, 1.35], [.5, .1], [.8, -1.0], [1, 0]];
+    // Shoulders turn about 70° on the take-back and past square on the finish; a volley is a short turn and a punch.
+    const trunk = a.swingType === 'fh' ? [[0, 0], [.3, -1.25], [.5, .15], [.8, 1.1], [1, 0]] : a.swingType === 'volley' ? [[0, 0], [.3, -.55], [.5, -.05], [.7, .12], [1, 0]] : a.swingType === 'bvolley' ? [[0, 0], [.3, .55], [.5, .05], [.7, -.12], [1, 0]] : [[0, 0], [.3, 1.35], [.5, .1], [.8, -1.0], [1, 0]];
     hipY = .5 * keyf(Math.min(1, c + .03), trunk);
     spY = keyf(c, trunk);
     if (serve) {
@@ -750,10 +752,18 @@ function animateHuman(h, dt) {
       lz = keyf(s, [[0, lz], [.3, -.2], [.5, .2], [.8, .9], [1, lz]]);
     }
     if (!serve) {
-    spZ = Math.sin(c * Math.PI) * .08 * (a.swingType === 'fh' ? 1 : -1);
+    spZ = Math.sin(c * Math.PI) * .08 * ((STROKES[a.swingType]?.side ?? -1) > 0 ? 1 : -1);
     // Load the legs in the backswing, drive up through contact.
     const load = keyf(c, [[0, 0], [.3, .32], [.5, .12], [.8, 0], [1, 0]]);
     h.lKn.rotation.x += load; h.rKn.rotation.x += load; h.hips.position.y -= load * .09;
+    // Weight goes onto the back leg in the take-back and drives through to the front leg after contact.
+    if (STROKES[a.swingType]) {
+      const back = STROKES[a.swingType].side > 0 ? 'r' : 'l', front = back === 'r' ? 'l' : 'r', sx = back === 'r' ? -1 : 1;
+      const onBack = keyf(c, [[0, 0], [.3, .3], [.46, .18], [.6, 0], [1, 0]]), onFront = keyf(c, [[0, 0], [.45, 0], [.6, .22], [.85, .12], [1, 0]]);
+      h[back + 'Kn'].rotation.x += onBack * .55; h[back + 'Hip'].rotation.x -= onBack * .3;
+      h[front + 'Kn'].rotation.x += onFront * .45; h[front + 'Hip'].rotation.x -= onFront * .25;
+      h.hips.position.x += sx * (onBack - onFront) * .09;
+    }
     if (a.swing >= 1) { a.swing = -1; }
     }
   }
@@ -787,21 +797,91 @@ function animateHuman(h, dt) {
       placeChain(right?h.lSh:h.rSh,right?h.lEl:h.rEl,right?h.lHand:h.rHand,p(.02,.31,.445),p(.34,.16,.16));
       placeChain(right?h.rSh:h.lSh,right?h.rEl:h.lEl,palm,p(-.32,.17,.38),p(-.38,.15,.11));
     }
-    const up=new THREE.Vector3(-.66*sign,.68,.32).applyQuaternion(h.root.quaternion).normalize();
+    const up=new THREE.Vector3(-.56*sign,.5,.66).applyQuaternion(h.root.quaternion).normalize(); // racket head forward at chest height, not in front of the eyes
     const normal=new THREE.Vector3(.18*sign,.15,1).applyQuaternion(h.root.quaternion);
     const readyFace=physics.frame(wp(palm),up,normal);
     const q=new THREE.Quaternion().setFromRotationMatrix(_m.makeBasis(readyFace.width,readyFace.axis.clone().negate(),readyFace.n));
     h.racket.quaternion.copy(palm.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(q));
+    // Remember the ready pose in the body frame: the next stroke starts from it.
+    const iq=h.root.quaternion.clone().invert(),r=h.ready||(h.ready={});
+    r.grip=h.root.worldToLocal(wp(palm));r.free=h.root.worldToLocal(wp(sign===1?h.lHand:h.rHand));
+    r.axis=readyFace.axis.clone().applyQuaternion(iq);r.n=readyFace.n.clone().applyQuaternion(iq);
   }else if(a.swing>=0){
     if(h.racket.parent!==h.rHand)h.rHand.add(h.racket);
     h.holding='R';h.racket.quaternion.identity();
+    if(!h.liveFace)strokePose(h,a);
   }
   if(a.fire){a.fire=false;const send=a.onContact;a.onContact=null;send?.();} // הראש נשאר על הכדור
+}
+/* Strokes authored as a racket path, the way coaches describe them, then solved onto the arm.
+   Hitter frame: x toward the hitting side, y up, z toward the net; metres from the feet.
+   Per key: phase (.3 = take-back complete, .5 = contact, .8 = finish), grip position, racket
+   axis (butt to tip), string normal, free (or second) hand. */
+const STROKES={
+  fh:{side:1,elbow:[.42,-.45,-.12],keys:[
+    [0,  [.10,1.02,.36],[-.12,.55,.83],[1,0,.1],   [-.02,1.12,.46]],  // ready, left hand on the throat
+    [.14,[.42,1.12,.12],[.55,.78,-.12],[.5,-.1,.85],[.2,1.22,.6]],     // unit turn: both hands take it back
+    [.3, [.46,1.3,-.16],[.05,.78,-.62],[.25,-.55,.8],[.34,1.3,.86]],  // racket up and back, free arm points at the ball
+    [.42,[.48,1.0,-.24],[.32,-.62,-.72],[.25,-.25,1],[.12,1.25,.7]],  // drop: tip falls behind the hand (lag)
+    [.5, [.36,.98,.36],[.6,.04,.8],  [-.8,-.08,.6],[-.3,1.12,.32]],   // contact in front of the hip, face square
+    [.6, [.18,1.18,.7],[.36,.68,.64],[-.75,.3,.55],[-.38,1.15,.2]],   // extension to the target
+    [.8, [-.3,1.42,.12],[-.2,-.15,-.96],[-1,.15,.1],[-.26,1.3,.1]],    // finish over the left shoulder, left hand catches
+    [1,  [.10,1.02,.36],[-.12,.55,.83],[1,0,.1],   [-.02,1.12,.46]]]},
+  bh:{side:-1,two:true,elbow:[.12,-.5,.05],keys:[
+    [0,  [-.10,1.02,.36],[.12,.55,.83],[1,0,.1],  null],
+    [.14,[.3,1.1,.12],[.45,.8,-.22],[.4,-.1,.9], null],
+    [.3, [.46,1.1,-.3],[.12,.62,-.78],[.3,-.5,.8], null],             // shoulders turned, back almost to the net
+    [.42,[.44,.88,-.26],[.25,-.6,-.76],[.2,-.2,1], null],             // racket drops below the ball
+    [.5, [.30,.96,.42],[.62,.04,.78],[-.78,-.06,.62],null],           // contact further in front, arms extended
+    [.62,[.12,1.2,.68],[.3,.72,.62], [-.8,.3,.5],  null],
+    [.8, [-.28,1.48,.06],[-.15,-.2,-.97],[-1,.2,.1],null],            // finish high over the right shoulder
+    [1,  [-.10,1.02,.36],[.12,.55,.83],[1,0,.1],  null]]},
+  volley:{side:1,elbow:[.38,-.42,.05],keys:[
+    [0,  [.10,1.06,.38],[-.12,.6,.8],[1,0,.1],[-.02,1.14,.46]],
+    [.3, [.42,1.2,.12],[.2,.72,-.1],[0,0,1],[.2,1.25,.48]],           // short take-back, racket head above the wrist
+    [.5, [.34,1.12,.5],[.45,.5,.74],[-.55,.1,.83],[-.2,1.18,.42]],    // punch forward, head stays up
+    [.7, [.26,1.08,.56],[.4,.55,.72],[-.55,.1,.83],[-.25,1.15,.35]],  // short finish
+    [1,  [.10,1.06,.38],[-.12,.6,.8],[1,0,.1],[-.02,1.14,.46]]]},
+};
+STROKES.bvolley={...STROKES.volley,side:-1,elbow:[.2,-.45,.08]}; // backhand volley: the same punch on the other side
+for(const k in STROKES){
+  const S=STROKES[k];
+  S.tracks=[1,2,3,4].map(i=>[0,1,2].map(j=>S.keys.filter(r=>r[i]).map(r=>[r[0],r[i][j]])));
+}
+const _sv=new THREE.Vector3(),_sa=new THREE.Vector3(),_sn=new THREE.Vector3(),_sx=new THREE.Vector3();
+function strokeSample(T,i,c,side,out){return out.set(-side*keyf(c,T[i][0]),keyf(c,T[i][1]),keyf(c,T[i][2]));}
+// The swing starts from, and returns to, the ready pose the body actually had (no pop at either end).
+function strokeTracks(h,S){
+  const r=h.ready;if(!r||h.holding==='L')return S.tracks;
+  const hit=v=>[-S.side*v.x,v.y,v.z],first=[0,hit(r.grip),hit(r.axis),hit(r.n),hit(r.free)];
+  const keys=S.keys.map((k,i)=>i===0?first:i===S.keys.length-1?[1,...first.slice(1)]:k);
+  return [1,2,3,4].map(i=>[0,1,2].map(j=>keys.filter(k=>k[i]&&(i<4||!S.two)).map(k=>[k[0],k[i][j]])));
+}
+// Poses the control rig's arms from the racket path. Called at the end of animateHuman during a swing.
+function strokePose(h,a){
+  const S=STROKES[a.swingType];if(!S||a.c==null)return;
+  const c=a.c,side=S.side;h.root.updateMatrixWorld(true);
+  if(a.tracksFor!==a.swingStart){a.tracksFor=a.swingStart;a.tracks=strokeTracks(h,S);}
+  const T=a.tracks;
+  const q=h.root.quaternion,toW=v=>h.root.localToWorld(v);
+  const grip=toW(strokeSample(T,0,c,side,new THREE.Vector3()));
+  const axis=strokeSample(T,1,c,side,_sa).applyQuaternion(q).normalize();
+  const n=strokeSample(T,2,c,side,_sn).applyQuaternion(q).projectOnPlane(axis).normalize();
+  const y=axis.clone().negate(),x=_sx.crossVectors(y,n);
+  const Q=new THREE.Quaternion().setFromRotationMatrix(_m.makeBasis(x,y,n));
+  const sh=wp(h.rSh),elbow=sh.clone().add(_sv.set(-side*S.elbow[0],S.elbow[1],S.elbow[2]).applyQuaternion(q));
+  placeChain(h.rSh,h.rEl,h.rHand,grip,elbow);
+  h.racket.position.set(0,0,0);
+  h.racket.quaternion.copy(h.rHand.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(Q));
+  h.root.updateMatrixWorld(true);
+  // Second hand: on the handle for the two-hander, otherwise the free arm balances the turn.
+  const free=S.two?wp(h.racket,0,-.1,0):T[3][0].length?toW(strokeSample(T,3,c,side,new THREE.Vector3())):null;
+  if(free)placeChain(h.lSh,h.lEl,h.lHand,free,wp(h.lSh).add(_sv.set(.25,-.45,-.1).applyQuaternion(q)));
 }
 // lead: seconds from now to contact. Without it the old layout is kept (contact at half the duration).
 function startSwing(h, type, dur, onContact, lead) {
   const timed = lead > 0, L = timed ? Math.max(lead, .3) : dur * .5;
-  Object.assign(h.anim, { swing: 0, swingType: type, onContact, contactDone: false, lead: L,
+  Object.assign(h.anim, { swing: 0, swingType: type, onContact, contactDone: false, lead: L, swingStart: (h.anim.swingStart || 0) + 1,
     swingDur: timed ? L + .55 : dur, turn: timed ? Math.min(.35, L - .22) : dur * .3, fwd: timed ? Math.min(.22, L * .5) : dur * .2 });
 }
 
@@ -917,8 +997,13 @@ function addCrew(gltfScene, pose, pos, faceY) {
     if (o.isSkinnedMesh) { (gltfScene.userData.athlete?dressAthlete:dressPlayer)(o, 'crew'); o.castShadow = true; o.frustumCulled = false; }
   });
   model.updateMatrixWorld(true);
+  // With motion capture: the umpire breathes and shifts on the chair, the ball kids hold a real crouch.
+  const clip = MOCAP && gltfScene.userData.athlete ? (pose === 'squat' ? 'crouch' : 'sit') : null;
+  const mBones = clip ? MOCAP.names.map(n => model.getObjectByName(n)) : null;
+  const mo = clip ? { clip, bones: mBones, P: moPose(), t: Math.random() * MOCAP.clips[clip].dur, rest: mBones[0].position.clone() } : null;
+  if (mo) { poseAdd(mo.P, clip, mo.t, 1); poseApply(mo.P, mBones, () => 1, mo.rest); model.updateMatrixWorld(true); }
   const X = new THREE.Vector3(1, 0, 0), Z = new THREE.Vector3(0, 0, 1);
-  const R = (b, ax, a) => b && applyWorldRot(b, new THREE.Quaternion().setFromAxisAngle(ax, a));
+  const R = (b, ax, a) => !mo && b && applyWorldRot(b, new THREE.Quaternion().setFromAxisAngle(ax, a));
   for (const [s, k] of [[1, 'Left'], [-1, 'Right']]) {
     if (pose === 'squat') { R(B[k+'UpLeg'], X, -1.75); R(B[k+'UpLeg'], Z, s * .22); R(B[k+'Leg'], X, 2.25); R(B[k+'Foot'], X, -.45); }
     else { R(B[k+'UpLeg'], X, -1.5); R(B[k+'Leg'], X, 1.45); }
@@ -934,7 +1019,7 @@ function addCrew(gltfScene, pose, pos, faceY) {
   const hip = wp(B.Hips), foot = Math.min(wp(B.LeftToeBase || B.LeftFoot).y, wp(B.RightToeBase || B.RightFoot).y);
   model.position.set(pos.x, pose === 'squat' ? .04 - foot : pos.y - hip.y + .08, pos.z);
   model.rotation.y = faceY; scene.add(model); model.updateMatrixWorld(true);
-  crew.push({ model, head: B.Head, rest: B.Head.quaternion.clone(), yaw: 0, faceY });
+  crew.push({ model, head: B.Head, rest: B.Head.quaternion.clone(), yaw: 0, faceY, mo });
 }
 function crewLook(dt) {
   if (!crew.length) return;
@@ -943,7 +1028,10 @@ function crewLook(dt) {
     const hp = wp(c.head), d = ball.p.clone().sub(hp); d.y = 0;
     let want = 0; if (d.lengthSq() > .01) { want = Math.atan2(d.x, d.z) - c.faceY; want = Math.atan2(Math.sin(want), Math.cos(want)); }
     c.yaw += (clamp(want, -1.15, 1.15) - c.yaw) * (1 - Math.exp(-dt * 7));
-    c.head.quaternion.copy(c.rest); applyWorldRot(c.head, new THREE.Quaternion().setFromAxisAngle(up, c.yaw));
+    // The crew's capture runs at half rate (slow motion, no visible difference); the head turn stays per frame.
+    if (c.mo) { const m = c.mo; m.t += dt; if ((m.tick = !m.tick)) { poseClear(m.P); poseAdd(m.P, m.clip, m.t, 1); poseApply(m.P, m.bones, () => 1, m.rest); m.head = c.head.quaternion.clone(); } else c.head.quaternion.copy(m.head || c.rest); }
+    else c.head.quaternion.copy(c.rest);
+    applyWorldRot(c.head, new THREE.Quaternion().setFromAxisAngle(up, c.yaw));
   }
 }
 function hideControlRig(h) { h.root.traverse(o => { if (o.isMesh||o.isLine) o.visible = false; }); }
@@ -961,6 +1049,7 @@ function attachRealBody(h, gltfScene, tint) {
   const racket = makeRacket(); scene.add(racket); racket.traverse(o => { if (o.isMesh) o.castShadow = true; });
   const rb = { h, model, bones, rest, racket, hipsRestY: bones.Hips.position.y };
   realBodies.push(rb);
+  if(gltfScene.userData.athlete){gripInit(rb);mocapInit(rb);}
   return rb;
 }
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m = new THREE.Matrix4(), _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3();
@@ -1122,6 +1211,8 @@ function retarget(rb) {
   aimBone(B.LeftLeg, B.LeftFoot, wp(h.lKn, 0, -.45, 0).sub(wp(h.lKn)));
   aimBone(B.RightUpLeg, B.RightLeg, wp(h.rKn).sub(cHipR));
   aimBone(B.RightLeg, B.RightFoot, wp(h.rKn, 0, -.45, 0).sub(wp(h.rKn)));
+  const mocap=!!(rb.mo&&rb.mBones&&!h.liveFace&&!h.plants);
+  if(mocap){mocapBlend(rb);model.updateMatrixWorld(true);footLock(rb);}
   if(h.liveFace){
     if(h.plants){
       for(const [key,s] of [['Left','l'],['Right','r']]){
@@ -1165,6 +1256,10 @@ function retarget(rb) {
     }
     if(B[key+'HandMiddle1'])aimBone(hand,B[key+'HandMiddle1'],h.liveFace.axis);
   }
+  if(!h.liveFace&&rb.grip){
+    // Held by the real hand: the fist is posed from the racket and the arm solved to it.
+    model.updateMatrixWorld(true);realGrip(rb);
+  }else{
   // אצבעות סגורות סביב הידית
   for (const n of ['RightHandIndex1', 'RightHandMiddle1', 'RightHandRing1', 'RightHandPinky1', 'RightHandIndex2', 'RightHandMiddle2', 'RightHandRing2', 'RightHandPinky2'])
     {const finger=h.holding==='L'?n.replace('Right','Left'):n;if(B[finger])B[finger].rotateX(1.1);}
@@ -1173,8 +1268,246 @@ function retarget(rb) {
   h.racket.getWorldQuaternion(rb.racket.quaternion);
   if(h.liveFace)rb.racket.position.copy(playerWrist(h.liveFace));
   else rb.racket.position.copy(wp(h.racket)).add(h.holding==='L'?wp(B.LeftHand).sub(wp(h.lHand)):wp(B.RightHand).sub(wp(h.rHand)));
+  }
   rb.racket.visible = h.root.visible !== false && (h !== me || me.root.visible);
   model.visible = rb.racket.visible;
+}
+/* ---------------------------------------------------------
+   3ג. שכבת מושן קפצ'ר (Rocketbox, רישיון MIT)
+   Real motion capture drives what code cannot fake well: idle life, the run cycle and the
+   reactions after a point, and the court crew. The stroke stays procedural (it has to meet
+   the ball), and the two are blended per bone: legs and hips from the capture while running,
+   trunk and arms from the control rig while swinging.
+   --------------------------------------------------------- */
+const MOCAP=(()=>{
+  const C=window.ATHLETE_CLIPS;if(!C)return null;
+  const bin=Uint8Array.from(atob(C.data),c=>c.charCodeAt(0));
+  const nb=C.bones.length,stride=nb*4+3,clips={};
+  for(const k in C.clips){const c=C.clips[k];clips[k]={...c,base:c.off>>1,dur:(c.loop?c.n:c.n-1)/C.fps,align:0};}
+  return {names:C.bones.map(n=>n.replace(/\s/g,'_')),nb,stride,data:new Int16Array(bin.buffer,0,bin.length>>1),clips,fps:C.fps,ps:1/C.pscale,
+    gait:['walk','run','sprint'].filter(k=>clips[k])};
+})();
+// Bone groups in the clip order: 0 root, 1 pelvis, 2-4 spine, 5-6 neck and head, 7-10 left arm, 11-14 right arm, 15-22 legs.
+const MO_GROUP=MOCAP?MOCAP.names.map(n=>/Bip01$/.test(n)?'root':/Pelvis/.test(n)?'pelvis':/Spine/.test(n)?'spine':/Neck|Head/.test(n)?'head':
+  /_L_(Clavicle|UpperArm|Forearm|Hand)/.test(n)?'armL':/_R_(Clavicle|UpperArm|Forearm|Hand)/.test(n)?'armR':'legs'):[];
+const moPose=()=>({q:new Float32Array(MOCAP.nb*4),p:new Float32Array(3),w:0});
+function poseClear(P){P.q.fill(0);P.p.fill(0);P.w=0;}
+// Accumulate one clip at time t with weight w (normalised linear blend, sign-aligned quaternions).
+function poseAdd(P,clip,t,w){
+  const M=MOCAP,c=M.clips[clip];if(!c||w<=1e-4)return;
+  const d=M.data,q=P.q;let f=t*M.fps;
+  if(c.loop){f%=c.n;if(f<0)f+=c.n;}else f=clamp(f,0,c.n-1);
+  const i0=Math.floor(f),i1=c.loop?(i0+1)%c.n:Math.min(i0+1,c.n-1),u=f-i0,a=c.base+i0*M.stride,b=c.base+i1*M.stride;
+  for(let j=0,o=0;j<M.nb;j++,o+=4){
+    let x1=d[b+o],y1=d[b+o+1],z1=d[b+o+2],w1=d[b+o+3];const x0=d[a+o],y0=d[a+o+1],z0=d[a+o+2],w0=d[a+o+3];
+    if(x0*x1+y0*y1+z0*z1+w0*w1<0){x1=-x1;y1=-y1;z1=-z1;w1=-w1;}
+    const x=x0+(x1-x0)*u,y=y0+(y1-y0)*u,z=z0+(z1-z0)*u,ww=w0+(w1-w0)*u;
+    let n=w/Math.hypot(x,y,z,ww);
+    if(P.w>0&&q[o]*x+q[o+1]*y+q[o+2]*z+q[o+3]*ww<0)n=-n;
+    q[o]+=x*n;q[o+1]+=y*n;q[o+2]+=z*n;q[o+3]+=ww*n;
+  }
+  const pa=a+M.nb*4,pb=b+M.nb*4;
+  for(let k=0;k<3;k++)P.p[k]+=w*M.ps*(d[pa+k]+(d[pb+k]-d[pa+k])*u);
+  P.w+=w;
+}
+const _mq=new THREE.Quaternion(),_mq2=new THREE.Quaternion(),_mv=new THREE.Vector3();
+// Write a pose onto bones. weights(j) gives the blend per bone (1 = capture only).
+function poseApply(P,bones,weights,restRoot){
+  if(P.w<=0)return;
+  for(let j=0;j<bones.length;j++){
+    const w=weights(j),b=bones[j];if(!b||w<=.001)continue;
+    _mq.fromArray(P.q,j*4).normalize();
+    if(w>=.999)b.quaternion.copy(_mq);else b.quaternion.slerp(_mq,w);
+    if(j===0&&restRoot){_mv.fromArray(P.p).divideScalar(P.w);b.position.lerpVectors(restRoot,_mv,w);}
+  }
+}
+// Gait clips are aligned on the left foot's stance so walk, run and sprint blend without a stumble.
+function alignGait(rb){
+  const P=moPose(),foot=rb.bones.LeftFoot,root=rb.mBones[0],rest=root.position.clone();
+  for(const k of MOCAP.gait){
+    const c=MOCAP.clips[k];let low=1e9,at=0;
+    for(let i=0;i<c.n;i++){
+      poseClear(P);poseAdd(P,k,i/MOCAP.fps,1);poseApply(P,rb.mBones,()=>1,rest);
+      rb.model.updateMatrixWorld(true);
+      const y=rb.model.worldToLocal(wp(foot)).y;if(y<low){low=y;at=i/c.n;}
+    }
+    c.align=at;
+  }
+  for(const [b,q] of rb.rest)b.quaternion.copy(q);root.position.copy(rest);
+}
+function mocapInit(rb){
+  if(!MOCAP)return;
+  rb.mBones=MOCAP.names.map(n=>rb.model.getObjectByName(n));
+  if(!rb.mBones[0]||rb.mBones.filter(Boolean).length<MOCAP.nb-2){rb.mBones=null;return;}
+  rb.rootRest=rb.mBones[0].position.clone();
+  rb.model.updateMatrixWorld(true);rb.ankleY=rb.model.worldToLocal(wp(rb.bones.LeftFoot)).y;
+  if(!MOCAP.aligned){MOCAP.aligned=true;alignGait(rb);}
+  // Reference frame of the idle clip: its motion is layered on the tennis ready stance as a delta.
+  if(!MOCAP.idleRef){MOCAP.idleRef=moPose();poseAdd(MOCAP.idleRef,'idle',0,1);}
+  rb.mo={P:moPose(),I:moPose(),phase:0,t:Math.random()*8,loco:0,swing:0,react:null,reactSrc:null,v:new THREE.Vector3(),last:null,gripQ:null,gripP:null,armW:0,cost:0};
+}
+// Per frame: locomotion state from the body's own root motion, then the blended capture pose.
+function mocapUpdate(rb,dt){
+  const mo=rb.mo,h=rb.h;if(!mo)return;
+  const t0=performance.now(),M=MOCAP,pos=h.root.position;
+  if(!mo.last)mo.last=pos.clone();
+  if(dt>0){
+    _mv.copy(pos).sub(mo.last).divideScalar(dt);
+    if(_mv.lengthSq()>150)_mv.set(0,0,0); // a teleport between points is not a sprint
+    mo.v.lerp(_mv,1-Math.exp(-dt*16));
+  }
+  mo.last.copy(pos);
+  const fwd=_v3.set(0,0,1).applyQuaternion(h.root.quaternion),sp=mo.v.length(),vF=mo.v.dot(fwd);
+  const along=sp>.05?Math.max(0,vF/sp):0;
+  // Only motion along the facing direction is a run; sideways and backwards stay with the shuffle on the rig.
+  const locoWant=ss(clamp((vF-.3)/.9,0,1))*along*along*(h.anim.lunge?0:1);
+  mo.loco+=(locoWant-mo.loco)*(1-Math.exp(-dt*10));
+  mo.swing+=((h.anim.swing>=0?1:0)-mo.swing)*(1-Math.exp(-dt*(h.anim.swing>=0?14:5)));
+  h.anim.mocap=mo.loco;
+  // Reactions after a point (match): win = fist pump, loss = hands on hips.
+  const src=h===opp?oppState.react:null;
+  if(src&&src!==mo.reactSrc){mo.reactSrc=src;mo.react={clip:src.win?(Math.random()<.55?'win':'win2'):'lose',t:-.3,w:0};}
+  if(mo.react){
+    const r=mo.react,c=M.clips[r.clip];r.t+=dt;
+    const live=game.phase==='point'&&r.t<c.dur-.45&&h.anim.swing<0;
+    r.w=live?Math.min(1,r.w+dt*4.5):Math.max(0,r.w-dt*2.6);
+    if(r.w<=0&&!live&&r.t>0)mo.react=null;
+  }
+  const rW=mo.react?ss(mo.react.w):0;
+  mo.t+=dt;mo.dt=dt;
+  // Gait: shared phase, clip weights by forward speed, stride length from the capture so the feet do not skate.
+  const P=mo.P;poseClear(P);
+  if(mo.loco>.001){
+    const g=M.gait.map(k=>M.clips[k]),s=clamp(vF,g[0].speed,1e9);
+    const w=g.map(()=>0);
+    if(s>=g.at(-1).speed)w[w.length-1]=1;
+    else for(let i=0;i<g.length-1;i++)if(s>=g[i].speed&&s<g[i+1].speed){const u=(s-g[i].speed)/(g[i+1].speed-g[i].speed);w[i]=1-u;w[i+1]=u;}
+    const stride=g.reduce((a,c,i)=>a+w[i]*c.speed*c.dur,0);
+    mo.phase=(mo.phase+dt*Math.max(vF,.3)/Math.max(stride,.3))%1;
+    g.forEach((c,i)=>poseAdd(P,M.gait[i],((mo.phase+c.align)%1)*c.dur,w[i]*mo.loco));
+  }
+  if(rW>0)poseAdd(P,mo.react.clip,Math.max(0,mo.react.t),rW*4); // the reaction dominates the blend
+  mo.rW=rW;
+  mo.cost+=performance.now()-t0;
+}
+// Called inside retarget, after the control rig has been copied onto the bones.
+function mocapBlend(rb){
+  const mo=rb.mo,h=rb.h,P=mo.P,B=rb.mBones;
+  const loco=mo.loco,sw=ss(clamp(mo.swing,0,1)),rW=mo.rW||0;
+  const L=Math.max(loco,rW),S=Math.max(loco*(1-sw)*.85,rW),A=Math.max(loco*(1-sw),rW),H=rW*.85;
+  mo.armW=A;
+  B[0].position.copy(rb.rootRest);
+  if(P.w>0){
+    // Hips height: the capture's own root replaces the rig's crouch in proportion.
+    rb.model.position.y-=L*(h.hips.position.y-.91);
+    const W={root:L,pelvis:L,legs:L,spine:S,head:H,armL:A,armR:A};
+    poseApply(P,B,j=>W[MO_GROUP[j]],rb.rootRest);
+  }
+  // Idle delta on trunk, neck and shoulders while standing ready.
+  const k=(1-loco)*(1-sw)*(1-rW);
+  if(k>.01){poseClear(mo.I);poseAdd(mo.I,'idle',mo.t,1);} // idle life: breathing, small weight shifts
+  if(k>.01&&mo.I.w>0){
+    const R=MOCAP.idleRef.q,Q=mo.I.q;
+    for(let j=2;j<B.length;j++){
+      const g=MO_GROUP[j];if(!B[j]||!(g==='spine'||g==='head'||j===7||j===11))continue;
+      _mq2.fromArray(R,j*4).invert().multiply(_mq.fromArray(Q,j*4).normalize());
+      _mq.identity().slerp(_mq2,k*(g==='head'?.6:1));
+      B[j].quaternion.multiply(_mq);
+    }
+  }
+}
+// Foot lock while running: a foot in stance stays where it landed, the leg is solved to it.
+function footLock(rb){
+  const mo=rb.mo,B=rb.bones,dt=mo.dt||0,w=mo.loco*(1-(mo.rW||0));
+  if(!mo.feet){mo.feet={Left:{lock:null,w:0},Right:{lock:null,w:0}};}
+  if(rb.ankleY==null)return;
+  for(const k of ['Left','Right']){
+    const F=mo.feet[k],foot=B[k+'Foot'],p=wp(foot);
+    const planted=w>.25&&p.y<rb.ankleY+.035;
+    if(planted&&(!F.lock||F.w<.05||Math.hypot(F.lock.x-p.x,F.lock.z-p.z)>.3))F.lock=p.clone().setY(Math.max(p.y,rb.ankleY));
+    F.w=planted?Math.min(1,F.w+dt*30):Math.max(0,F.w-dt*10);
+    if(!F.lock||F.w<=0)continue;
+    const target=p.clone().lerp(F.lock,F.w*Math.min(1,w*1.4));
+    const knee=wp(B[k+'Leg']).add(_v3.set(0,0,.3).applyQuaternion(rb.h.root.quaternion));
+    placeChain(B[k+'UpLeg'],B[k+'Leg'],foot,target,knee);
+  }
+}
+// Canonical grip, measured once on the rest skeleton: the handle lies diagonally across the palm and
+// leaves the fist on the index side. The hand is then posed from the racket, so the fist and the
+// handle never drift apart, and the arm is solved to where the rig wants the racket.
+function gripInit(rb){
+  const B=rb.bones,V=THREE.Vector3;rb.model.updateMatrixWorld(true);
+  const make=(s,along,flip)=>{
+    const hand=B[s==='L'?'LeftHand':'RightHand'],I=B[`bip_${s}_Finger1`],K=B[`bip_${s}_Finger4`],
+      Md=B[s==='L'?'LeftHandMiddle1':'RightHandMiddle1'],T=B[`bip_${s}_Finger0`];
+    if(!hand||!I||!K||!Md||!T)return null;
+    const H=wp(hand),f=wp(Md).sub(H).normalize(),a=wp(I).sub(wp(K)).normalize();
+    const n=new V().crossVectors(f,a).normalize();if(wp(T).sub(H).dot(n)<0)n.negate();
+    const axis=a.clone().addScaledVector(f,1.9).normalize();
+    const z=n.clone().projectOnPlane(axis).normalize().multiplyScalar(flip),y=axis.clone().negate(),x=new V().crossVectors(y,z);
+    const Qr=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x,y,z));
+    const R0=H.clone().lerp(wp(Md),.5).addScaledVector(n,.03).addScaledVector(axis,-along);
+    const hq=hand.getWorldQuaternion(new THREE.Quaternion());
+    return {q:hq.clone().invert().multiply(Qr),qi:Qr.clone().invert().multiply(hq),p:hand.worldToLocal(R0.clone())};
+  };
+  rb.grip={R:make('R',.075,1),L:make('L',.165,-1)};
+  if(!rb.grip.R||!rb.grip.L)rb.grip=null;
+}
+const _gq=new THREE.Quaternion(),_FLIP=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),Math.PI);
+// Place one hand so that its grip matches racket pose (Qr, origin R0); w blends from the current pose.
+function gripHand(rb,side,Qr,R0,w,hint){
+  const B=rb.bones,k=side==='L'?'Left':'Right',g=rb.grip[side],a=B[k+'Arm'],b=B[k+'ForeArm'],c=B[k+'Hand'],sh=B[k+'Shoulder'];
+  // A racket looks the same turned 180° about its shaft: hold it from whichever side is closer to the
+  // current hand (with hysteresis), so the wrist never twists to reach the far side.
+  const cq=c.getWorldQuaternion(new THREE.Quaternion());
+  const hqA=Qr.clone().multiply(g.qi),hqB=Qr.clone().multiply(_FLIP).multiply(g.qi);
+  const dA=Math.abs(hqA.dot(cq)),dB=Math.abs(hqB.dot(cq)),fl=rb.flip||(rb.flip={});
+  if(fl[side]?dA>dB+.15:dB>dA+.15)fl[side]=!fl[side];
+  const hq=_gq.copy(fl[side]?hqB:hqA);                        // wanted world rotation of the hand
+  const wrist=R0.clone().sub(g.p.clone().applyQuaternion(hq)); // wanted wrist position
+  const cur=wp(c);wrist.lerp(cur,1-w);
+  const reach=wp(a).distanceTo(wp(b))+wp(b).distanceTo(cur),excess=wp(a).distanceTo(wrist)-reach;
+  if(sh&&excess>-.03){ // recruit the clavicle before the elbow locks
+    const pivot=wp(sh),want=wp(a).sub(pivot).normalize().lerp(wrist.clone().sub(pivot).normalize(),clamp((excess+.03)*6,0,.85));
+    aimBone(sh,a,want);
+  }
+  placeChain(a,b,c,wrist,hint||wp(b));
+  const old=c.getWorldQuaternion(new THREE.Quaternion());
+  applyWorldRot(c,old.clone().slerp(hq,w).multiply(old.invert()));
+  const miss=wrist.clone().sub(wp(c));
+  if(miss.lengthSq()>1e-6&&w>.5){ // the last few centimetres: slide the wrist (invisible at this size)
+    const end=wp(c).addScaledVector(miss,Math.min(.04,miss.length())/miss.length());
+    c.position.copy(c.parent.worldToLocal(end));c.updateMatrixWorld(true);
+  }
+}
+const FINGERS=['1','2','3','4'];
+function curlFingers(rb,side,amt){
+  for(const f of FINGERS)for(const j of ['','1','2']){const b=rb.bones[`bip_${side}_Finger${f}${j}`]||(f==='2'&&j===''?rb.bones[side==='L'?'LeftHandMiddle1':'RightHandMiddle1']:null);if(b)b.rotateZ(amt*(j===''?1:1.15));}
+  for(const j of ['','1','2']){const b=rb.bones[`bip_${side}_Finger0${j}`];if(b)b.rotateZ(amt*.5);}
+}
+// After retarget: the racket is held by the real hand. Two-handed backhand: the left hand joins above the right.
+function realGrip(rb){
+  const h=rb.h,mo=rb.mo,g=rb.grip,side=h.holding==='L'?'L':'R';
+  const B=rb.bones,hand=B[side==='L'?'LeftHand':'RightHand'];
+  const A=mo?mo.armW:0;
+  const Qc=h.racket.getWorldQuaternion(new THREE.Quaternion());
+  const Qm=hand.getWorldQuaternion(new THREE.Quaternion()).multiply(g[side].q);
+  const Qr=Qc.slerp(Qm,A);
+  const R0c=wp(h.racket),R0m=hand.localToWorld(g[side].p.clone());
+  gripHand(rb,side,Qr,R0c.lerp(R0m,A),1-A,null);
+  rb.model.updateMatrixWorld(true);
+  rb.racket.quaternion.copy(Qr);rb.racket.position.copy(hand.localToWorld(g[side].p.clone()));
+  // Two hands on the backhand, from the take-back to the end of the follow-through.
+  const an=h.anim,c=an.swing>=0?(an.swingType==='serve'?0:swingPhase(an)):0;
+  const dual=an.swing>=0&&an.swingType==='bh'&&h.twoHanded!==false?ss(clamp(c/.12,0,1))*(1-ss(clamp((c-.86)/.12,0,1))):0;
+  rb.dual=(rb.dual||0)+(dual-(rb.dual||0))*.5;
+  if(rb.dual>.02){
+    const other=side==='R'?'L':'R';
+    gripHand(rb,other,Qr,rb.racket.position.clone(),rb.dual,null);
+    curlFingers(rb,other,1.2*rb.dual);
+  }
+  curlFingers(rb,side,1.2);
+  rb.model.updateMatrixWorld(true);
 }
 // באתר: נטען מהרשת. בקובץ מקומי: מהעותק המוטמע (בלי בעיות CORS)
 const MODEL_URL = 'https://raw.githubusercontent.com/mrdoob/three.js/r160/examples/models/gltf/Michelle.glb';
@@ -2215,6 +2548,8 @@ let mousePress=null,mouseFrame=null,lastImpact=null;
 function mouseFace(){
   return {el:-.07-input.mouse.y*.25,yaw:input.mouse.x*.24};
 }
+// Near the net the body plays a volley: short take-back and a punch instead of a full swing.
+const meStroke=dir=>input.pz<8.6?(dir>0?'volley':'bvolley'):dir>0?'fh':'bh';
 function mouseSwing(duration=0,dx=0,dy=0,queued=false){
   if(game.cameraExpected||!incoming())return;
   const r=game.rally,plane=input.pz-.64;
@@ -2225,14 +2560,14 @@ function mouseSwing(duration=0,dx=0,dy=0,queued=false){
     if(ball.p.z<plane-.15&&until>0&&until<=.36){
       // Hold one intentional press until the ball arrives. Never auto-swing.
       r.press={args:[duration,dx,dy],until:game.time+.42};
-      startSwing(me,ball.p.x>=input.px?'fh':'bh',.5,null);
+      startSwing(me,meStroke(ball.p.x>=input.px?1:-1),.5,null);
       return;
     }
     const t=passPlane(flight,plane);
     if(t!=null&&flight.at(-1).t-t<=160)state=frameAt(t)??ball;
   }
   const dir=state.p.x>=input.px?1:-1;
-  if(!queued&&(!game.demo||me.anim.swing<0))startSwing(me,dir>0?'fh':'bh',.5,null);
+  if(!queued&&(!game.demo||me.anim.swing<0))startSwing(me,meStroke(dir),.5,null);
   const speed=clamp(13+duration*.016,12,28);
   const velocity=new THREE.Vector3(clamp(dx*24,-10,10),clamp(5.1-dy*24,-9,18),-speed);
   sfx('whoosh',null,speed/15);
@@ -3066,7 +3401,7 @@ function loop(now) {
   if (oppState.react) {
     const re = oppState.react, t = game.time - re.at - .3;
     if (t > 1.45 || game.phase !== 'point') oppState.react = null;
-    else if (t > 0 && opp.anim.swing < 0) {
+    else if (t > 0 && opp.anim.swing < 0 && !realBodies.some(r => r.h === opp && r.mo)) { // without motion capture: a keyed fallback
       const e = ss(clamp(t / .22, 0, 1)) * (1 - ss(clamp((t - 1.05) / .4, 0, 1)));
       if (re.win) {
         const pump = Math.sin(clamp(t - .2, 0, .5) * Math.PI * 4) * .22;
@@ -3083,7 +3418,7 @@ function loop(now) {
   me.root.visible=game.view==='tp';
   playerAnimation(waiting?0:dt);
   crewLook(dt);
-  for (const rb of realBodies) if(rb.h===me&&game.view==='fp'){rb.model.visible=rb.racket.visible=false;}else retarget(rb);
+  for (const rb of realBodies) if(rb.h===me&&game.view==='fp'){rb.model.visible=rb.racket.visible=false;}else{mocapUpdate(rb,waiting?0:dt);retarget(rb);}
   if (oppState.reach?.measure) { oppState.reach.measure = false; const rb = realBodies.find(r => r.h === opp); if (rb) game.oppGapVis = rb.racket.localToWorld(new THREE.Vector3(0, -physics.rim.offset, 0)).distanceTo(oppState.reach.p); } // QA: visible strings to ball
 
   goal.visible=coach()&&!game.warmup?.active&&game.phase==='live';

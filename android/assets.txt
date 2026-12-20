@@ -16,6 +16,7 @@ camera.js
 game.js
 index.html
 models/athlete_model.js
+models/athlete_clips.js
 physics.js
 tracking.js
 vendor/hand_landmarker.task
