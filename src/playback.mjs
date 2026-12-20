@@ -63,9 +63,10 @@ export function crossing(prev,cur,at){
 export class Reach {
   constructor(){this.clear();}
   clear(){this.R=[];this.L=[];}
-  get(side){const a=this[side];return a.length<3?.65:clamp(median(a),.42,.86);}
+  // Coaches teach contact well in front of the body. Default 0.9 m ahead of the hips.
+  get(side){const a=this[side];return a.length<3?.9:clamp(median(a),.6,1.15);}
   add(side,depth){
-    if(!Number.isFinite(depth)||depth<.35||depth>.95)return;
+    if(!Number.isFinite(depth)||depth<.45||depth>1.25)return;
     const a=this[side];a.push(depth);if(a.length>9)a.shift();
   }
 }

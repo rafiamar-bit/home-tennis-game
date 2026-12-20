@@ -52,9 +52,9 @@ test('foot locks under small jitter then releases for a real step',async()=>{
 });
 test('forehand depth and backhand depth stay independent',async()=>{
   const {Reach}=await api;const r=new Reach();
-  for(const v of [.47,.46,.8,.48,.44,1.9])r.add('L',v);
-  assert.equal(r.get('L'),.47);assert.equal(r.get('R'),.65);
-  r.clear();assert.equal(r.get('L'),.65);
+  for(const v of [.77,.76,1.1,.78,.74,1.9])r.add('L',v);
+  assert.equal(r.get('L'),.77);assert.equal(r.get('R'),.9);
+  r.clear();assert.equal(r.get('L'),.9);
 });
 test('contact catch-up consumes the exact elapsed time and stops on a point',async()=>{
   const {advance}=await api;

@@ -56,8 +56,10 @@ export class StrokeWindow {
     const a=this.lastSwing;
     if(!a||!meet||meet.v.z<1||meet.p.y<.30||meet.p.y>2.15)return null;
     const error=a.t-meet.t,side=Math.sign(meet.p.x-a.x)||1;
-    const tolerance=training?250:145;
-    if(Math.abs(error)>tolerance||Math.abs(meet.p.x-a.x)>1.45)return null;
+    // Reward contact in front: a swing may lead the ball, but one that
+    // arrives after it has passed the contact point is not a hit.
+    const early=training?330:220,late=training?140:110;
+    if(error<-early||error>late||Math.abs(meet.p.x-a.x)>1.45)return null;
     if((a.center.x-a.x)*side<.08||(a.grip.x-a.x)*side<-.24)return null;
     const across=a.velocity.x*side;
     if(a.forward<.35&&across>-.55)return null;
