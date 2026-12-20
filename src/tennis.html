@@ -692,7 +692,8 @@ const oppState = { target: new THREE.Vector3(0, 0, -PLAYER_BASE_Z), vel: new THR
    --------------------------------------------------------- */
 // Apply a uniform in bind space so the fabric follows the bones through
 // every pose. The raster fallback uses the same coordinates.
-function dressPlayer(mesh,home){
+function dressPlayer(mesh,home){ // home: true (you), false (opponent) or 'crew' (umpire, ball kids)
+  const crew=home==='crew';
   const mat=mesh.material=mesh.material.clone();
   mat.metalness=.035;mat.roughness=.86;
   mat.normalScale?.set(.38,.38);
@@ -702,9 +703,9 @@ function dressPlayer(mesh,home){
       #include <map_fragment>
       float level=restPoint.y;
       float lateral=abs(restPoint.x);
-      vec3 jersey=${home?'vec3(.80,.91,.94)':'vec3(1.,.22,.032)'};
-      vec3 shorts=${home?'vec3(.009,.032,.079)':'vec3(.05,.08,.12)'};
-      vec3 band=vec3(.24,.86,.72);
+      vec3 jersey=${crew?'vec3(.018,.05,.11)':home?'vec3(.80,.91,.94)':'vec3(1.,.22,.032)'};
+      vec3 shorts=${crew?'vec3(.012,.03,.07)':home?'vec3(.009,.032,.079)':'vec3(.05,.08,.12)'};
+      vec3 band=${crew?'vec3(.78,.8,.82)':'vec3(.24,.86,.72)'};
       if(level>.109 && level<.252) diffuseColor.rgb=level>.213&&level<.232?shorts:vec3(.91,.96,.96);
       else if(level>=.252&&level<.622) diffuseColor.rgb=vec3(.30,.113,.059);
       else if(level>=.622&&level<.994){
@@ -712,12 +713,28 @@ function dressPlayer(mesh,home){
         if(lateral>.142&&level<.88)diffuseColor.rgb=band;
       }else if(level>=.994&&level<1.49&&lateral<.281){
         diffuseColor.rgb=jersey;
-        if(level>1.34+.20*lateral)diffuseColor.rgb=${home?'vec3(.012,.32,.36)':'vec3(.75,.043,.008)'};
+        if(level>1.34+.20*lateral)diffuseColor.rgb=${crew?'vec3(.018,.05,.11)':home?'vec3(.012,.32,.36)':'vec3(.75,.043,.008)'};
         if((level>1.32+.20*lateral&&level<1.34+.20*lateral)||lateral>.253)diffuseColor.rgb=band;
       }else if(lateral>.635&&lateral<.72&&level>1.30) diffuseColor.rgb=jersey;
+      // Head: the stock headphones become hair volume, the fashion shades become dark sport
+      // shades, and a towelling headband wraps the forehead like a real match player.
+      if(level>1.48&&lateral<.16){
+        vec3 c=diffuseColor.rgb;
+        bool accessory=c.r>.22&&c.r>2.2*c.b&&(c.r-c.g>.12||c.g>.3);
+        if(accessory) diffuseColor.rgb=(restPoint.z>.055&&lateral<.075)?vec3(.018,.022,.03):vec3(.014,.009,.007)*(.8+.4*fract(sin(dot(restPoint.xz,vec2(91.7,47.3)))*4375.5));
+        if(${crew?'false':'true'}&&level>1.655&&level<1.695){
+          diffuseColor.rgb=${home?'vec3(.82,.86,.88)':'vec3(.92,.93,.94)'};
+          if(abs(level-1.675)<.005)diffuseColor.rgb=${home?'vec3(.012,.32,.36)':'vec3(.75,.043,.008)'};
+          diffuseColor.rgb*=.93+.07*sin(restPoint.x*900.)*sin(restPoint.y*900.);
+        }
+      }
+      // Cloth: fine weave so the kit reads as fabric, not plastic. Skin and hair are left alone.
+      bool cloth=(level>.109&&level<.252)||(level>=.622&&level<1.49&&lateral<.281)||(lateral>.635&&lateral<.72&&level>1.30);
+      if(cloth) diffuseColor.rgb*=.955+.045*sin(restPoint.x*1400.+restPoint.y*700.)*sin(restPoint.y*1400.-restPoint.z*700.);
+      if(level>=.994&&level<1.10&&lateral<.281) diffuseColor.rgb*=.88+.12*smoothstep(.994,1.10,level);
     `);
   };
-  mat.customProgramCacheKey=()=>home?'court-home':'court-away';
+  mat.customProgramCacheKey=()=>crew?'court-crew-2':home?'court-home-2':'court-away-2';
 }
 function kitPixel(x,y,home){
   x=Math.abs(x);
@@ -734,6 +751,58 @@ function kitPixel(x,y,home){
 }
 
 const realBodies = [];
+/* Court crew: a chair umpire and two ball kids at the net posts. Posed once from
+   the same body; per frame only the head turns to follow the ball. */
+const crew = [];
+function umpireChair(x) {
+  const g = new THREE.Group(), metal = new THREE.MeshStandardMaterial({ color: 0x173527, metalness: .45, roughness: .45 });
+  const wood = new THREE.MeshStandardMaterial({ color: 0xe9ecef, roughness: .7 });
+  const box = (w, h, d, px, py, pz, m) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(px, py, pz); b.castShadow = true; g.add(b); return b; };
+  for (const sx of [-.32, .32]) for (const sz of [-.32, .32]) box(.05, 1.75, .05, sx, .875, sz, metal);
+  box(.72, .05, .72, 0, 1.75, 0, wood);              // seat platform
+  box(.72, .55, .05, -.34, 2.05, 0, wood).rotation.y = Math.PI / 2; // backrest
+  for (const sy of [.45, .9, 1.3]) box(.05, .04, .7, .36, sy, 0, metal); // ladder rungs
+  box(.5, .04, .35, .55, 1.1, 0, metal);              // footrest
+  box(.42, .3, .5, .2, 1.95, 0, wood).scale.set(1, 1, 1); // desk
+  g.children.at(-1).position.set(.45, 1.95, 0);
+  g.position.set(x, 0, 0); scene.add(g); return g;
+}
+function addCrew(gltfScene, pose, pos, faceY) {
+  const model = SkeletonUtils.clone(gltfScene), B = {};
+  model.traverse(o => {
+    if (o.isBone) B[o.name.replace('mixamorig:', '').replace('mixamorig', '')] = o;
+    if (o.isSkinnedMesh) { dressPlayer(o, 'crew'); o.castShadow = true; o.frustumCulled = false; }
+  });
+  model.updateMatrixWorld(true);
+  const X = new THREE.Vector3(1, 0, 0), Z = new THREE.Vector3(0, 0, 1);
+  const R = (b, ax, a) => b && applyWorldRot(b, new THREE.Quaternion().setFromAxisAngle(ax, a));
+  for (const [s, k] of [[1, 'Left'], [-1, 'Right']]) {
+    if (pose === 'squat') { R(B[k+'UpLeg'], X, -1.75); R(B[k+'UpLeg'], Z, s * .22); R(B[k+'Leg'], X, 2.25); R(B[k+'Foot'], X, -.45); }
+    else { R(B[k+'UpLeg'], X, -1.5); R(B[k+'Leg'], X, 1.45); }
+  }
+  if (pose === 'squat') { R(B.Spine, X, .35); R(B.Spine1, X, .2); R(B.Neck, X, -.3); R(B.Head, X, -.25); }
+  else { R(B.Spine, X, -.05); R(B.Head, X, .08); }
+  for (const [s, k] of [[1, 'Left'], [-1, 'Right']]) {
+    R(B[k+'Arm'], Z, -s * 1.3); R(B[k+'Arm'], X, pose === 'squat' ? -.75 : -.6);
+    R(B[k+'ForeArm'], X, pose === 'squat' ? -.25 : -.9);
+  }
+  model.updateMatrixWorld(true);
+  // Ground the feet (squat) or put the hips on the seat (umpire).
+  const hip = wp(B.Hips), foot = Math.min(wp(B.LeftToeBase || B.LeftFoot).y, wp(B.RightToeBase || B.RightFoot).y);
+  model.position.set(pos.x, pose === 'squat' ? .04 - foot : pos.y - hip.y + .08, pos.z);
+  model.rotation.y = faceY; scene.add(model); model.updateMatrixWorld(true);
+  crew.push({ model, head: B.Head, rest: B.Head.quaternion.clone(), yaw: 0, faceY });
+}
+function crewLook(dt) {
+  if (!crew.length) return;
+  const up = new THREE.Vector3(0, 1, 0);
+  for (const c of crew) {
+    const hp = wp(c.head), d = ball.p.clone().sub(hp); d.y = 0;
+    let want = 0; if (d.lengthSq() > .01) { want = Math.atan2(d.x, d.z) - c.faceY; want = Math.atan2(Math.sin(want), Math.cos(want)); }
+    c.yaw += (clamp(want, -1.15, 1.15) - c.yaw) * (1 - Math.exp(-dt * 7));
+    c.head.quaternion.copy(c.rest); applyWorldRot(c.head, new THREE.Quaternion().setFromAxisAngle(up, c.yaw));
+  }
+}
 function hideControlRig(h) { h.root.traverse(o => { if (o.isMesh||o.isLine) o.visible = false; }); }
 function attachRealBody(h, gltfScene, tint) {
   const model = SkeletonUtils.clone(gltfScene);
@@ -917,7 +986,15 @@ function retarget(rb) {
 // באתר: נטען מהרשת. בקובץ מקומי: מהעותק המוטמע (בלי בעיות CORS)
 const MODEL_URL = 'https://raw.githubusercontent.com/mrdoob/three.js/r160/examples/models/gltf/Michelle.glb';
 function loadRealBodies() {
-  const done = g => { attachRealBody(opp, g.scene, null); attachRealBody(me, g.scene, null); };
+  const done = g => {
+    attachRealBody(opp, g.scene, null); attachRealBody(me, g.scene, null);
+    try {
+      umpireChair(-COURT.POST_X - 1.4);
+      addCrew(g.scene, 'sit', new THREE.Vector3(-COURT.POST_X - 1.4, 1.78, 0), Math.PI / 2);
+      addCrew(g.scene, 'squat', new THREE.Vector3(COURT.POST_X + .55, 0, .35), -Math.PI / 2);
+      addCrew(g.scene, 'squat', new THREE.Vector3(-COURT.POST_X - .5, 0, -.9), Math.PI / 2);
+    } catch (e) { console.warn('crew', e); }
+  };
   const fail = e => console.warn('model load failed, keeping simple body', e);
   if (window.OPPONENT_GLB_B64) {
     const bin = Uint8Array.from(atob(window.OPPONENT_GLB_B64), c => c.charCodeAt(0));
@@ -2059,7 +2136,15 @@ addEventListener('resize', () => { renderer?.setSize(innerWidth, innerHeight); c
    10. לולאה ראשית
    ========================================================= */
 let last = performance.now(), acc = 0;
-let eyeH = 1.65;
+let eyeH = 1.65, headLean = 0;
+const WINDOW_D = 2.6, WINDOW_GAIN = 1.4; // virtual screen plane distance (m), lean amplification
+// Off-axis frustum: the screen is a window at WINDOW_D in front of the eye; moving the eye by (ex,ey)
+// shifts the frustum the other way so the window edges stay put and the court parallaxes behind them.
+function windowProjection(ex, ey) {
+  const n = camera.near, H = WINDOW_D * Math.tan(camera.fov * Math.PI / 360), W = H * camera.aspect, k = n / WINDOW_D;
+  camera.projectionMatrix.makePerspective((-W - ex) * k, (W - ex) * k, (H - ey) * k, (-H - ey) * k, n, camera.far);
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+}
 const camPos = new THREE.Vector3(0, 2.20, PLAYER_BASE_Z + 4.6), camLook = new THREE.Vector3();
 const smoothP = { x: 0, z: PLAYER_BASE_Z };
 // Forecast using the same 240 Hz ball integrator. Cache for several frames,
@@ -2241,6 +2326,7 @@ function loop(now) {
   me.anim.speed = Math.min(Math.abs(pvx), 6);
   me.root.visible=game.view==='tp';
   playerAnimation(waiting?0:dt);
+  crewLook(dt);
   for (const rb of realBodies) if(rb.h===me&&game.view==='fp'){rb.model.visible=rb.racket.visible=false;}else retarget(rb);
 
   goal.visible=coach() && game.phase==='live';
@@ -2275,8 +2361,11 @@ function loop(now) {
     const nose = liveTrack() && profile.last?.joints?.[0];
     const eyeWant = nose ? clamp(profile.hipHeight + nose.y - .06, 1.05, 1.95) : 1.65;
     eyeH += (eyeWant - eyeH) * (1 - Math.exp(-dt * 9));
-    camPos.set(smoothP.x, eyeH, smoothP.z + .8);
-    camLook.set(smoothP.x, eyeH - .65, -COURT.HALF_L); // side steps translate the view, they do not turn it
+    // Window view: a head lean (relative to the hips) moves the eye, the screen stays a fixed window.
+    const leanWant = window.__headOffset ?? (nose ? clamp(nose.x, -.45, .45) : 0);
+    headLean += (leanWant - headLean) * (1 - Math.exp(-dt * 10));
+    camPos.set(smoothP.x + headLean * WINDOW_GAIN, eyeH, smoothP.z + .8);
+    camLook.set(camPos.x, eyeH - .65, -COURT.HALF_L); // side steps translate the view, they do not turn it
   } else {
     me.root.visible = true;
     const follow=clamp(4.56/Math.min(1,camera.aspect*1.25),4.56,7.6);
@@ -2295,6 +2384,8 @@ function loop(now) {
       camera.rotateZ(amp * (lastImpact.zone === 'frame' ? 1.7 : 1.4) * Math.sin(age * 300));
     }
   }
+  if (game.view === 'fp' && !window.__camOverride && !(game.mode==='idle'&&!tracker.on)) windowProjection(headLean * WINDOW_GAIN, (eyeH - 1.65) * .5);
+  else camera.updateProjectionMatrix();
   if(game.mode==='idle'&&!tracker.on){
     camera.position.set(1.62,1.55,15.98);camera.lookAt(.25,.58,3);
   }
