@@ -1,7 +1,7 @@
 {
   "name": "home-tennis-game",
   "private": true,
-  "version": "2.5.4",
+  "version": "2.6.0",
   "scripts": {
     "bundle": "python3 src/bundle.py",
     "test": "node --test qa/*.cjs"

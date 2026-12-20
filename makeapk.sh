@@ -32,7 +32,7 @@ import zipfile,sys,pathlib
 p=pathlib.Path(sys.argv[1])
 with zipfile.ZipFile(p/'app.apk','a',compression=zipfile.ZIP_DEFLATED) as z:
  z.write(p/'dex/classes.dex','classes.dex')
- for i in ['index.html','game.js','tracking.js','camera.js','physics.js','vendor/vision.js','vendor/vision_wasm_internal.wasm','models/opponent_model.js','arena.webp','audio/drive0.wav']:
+ for i in ['index.html','game.js','tracking.js','camera.js','physics.js','vendor/vision.js','vendor/vision_wasm_internal.wasm','models/athlete_model.js','arena.webp','audio/drive0.wav']:
   assert 'assets/'+i in z.namelist(),i
 PY
 "$TOOLS/zipalign" -P 16 -f 4 "$OUT/app.apk" "$OUT/aligned.apk"

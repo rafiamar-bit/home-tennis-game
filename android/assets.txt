@@ -15,7 +15,7 @@ audio/touch3.wav
 camera.js
 game.js
 index.html
-models/opponent_model.js
+models/athlete_model.js
 physics.js
 tracking.js
 vendor/hand_landmarker.task

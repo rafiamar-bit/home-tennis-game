@@ -134,7 +134,7 @@ body:not(.focus) #recLamp{display:none}
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
 </script>
-<script src="models/opponent_model.js"></script>
+<script src="models/athlete_model.js"></script>
 <script src="physics.js"></script>
 <script src="tracking.js"></script>
 <script src="camera.js"></script>
@@ -150,7 +150,7 @@ body:not(.focus) #recLamp{display:none}
 <div id="strike" hidden></div><div id="landing" hidden></div><button id="hear" hidden>הפעל צליל</button><div id="cue" role="status"></div><div id="banner"></div>
 <section id="controls" class="panel">
   <button id="menuClose" type="button" aria-label="סגירה" title="סגירה">✕</button>
-  <div class="overline" dir="ltr"><i></i> HOME TENNIS &nbsp; / &nbsp; 2.5.4</div>
+  <div class="overline" dir="ltr"><i></i> HOME TENNIS &nbsp; / &nbsp; 2.6.0</div>
   <h1>עולים למגרש</h1>
   <p id="intro">כשהסימון הופך לירוק, הנף את המחבט קדימה. בעשרת כדורי החימום המשחק מתאים את התזמון לתנועה שלך.</p>
   <button id="quick" class="primary">התחל אימון עם מצלמה והקלטה</button>
@@ -878,6 +878,22 @@ function kitPixel(x,y,home){
 }
 
 const realBodies = [];
+// The realistic athlete uses 3ds Max Biped names. Present them under the names the rig expects.
+const BIPED={Pelvis:'Hips',Spine:'Spine',Spine1:'Spine1',Spine2:'Spine2',Neck:'Neck',Head:'Head',
+  L_Clavicle:'LeftShoulder',L_UpperArm:'LeftArm',L_Forearm:'LeftForeArm',L_Hand:'LeftHand',L_Finger2:'LeftHandMiddle1',
+  R_Clavicle:'RightShoulder',R_UpperArm:'RightArm',R_Forearm:'RightForeArm',R_Hand:'RightHand',R_Finger2:'RightHandMiddle1',
+  L_Thigh:'LeftUpLeg',L_Calf:'LeftLeg',L_Foot:'LeftFoot',L_Toe0:'LeftToeBase',
+  R_Thigh:'RightUpLeg',R_Calf:'RightLeg',R_Foot:'RightFoot',R_Toe0:'RightToeBase'};
+const boneKey=n=>{const b=n.replace(/^Bip01[ _]?/,'').replace(/ /g,'_');return n.startsWith('Bip01')?(BIPED[b]??'bip_'+b):n.replace('mixamorig:', '').replace('mixamorig', '');};
+let awayKit=null;
+function dressAthlete(mesh,home){
+  mesh.material=mesh.material.clone();mesh.material.normalScale?.set(.8,.8);
+  if(home===true||!/body/.test(mesh.material.name)||!window.ATHLETE_AWAY_KIT)return;
+  // Opponent and crew wear the second kit.
+  if(!awayKit){awayKit=new THREE.TextureLoader().load(window.ATHLETE_AWAY_KIT);awayKit.flipY=false;awayKit.colorSpace=THREE.SRGBColorSpace;}
+  mesh.material.map=awayKit;
+  if(home==='crew')mesh.material.color.set(0xb9c6d8);
+}
 /* Court crew: a chair umpire and two ball kids at the net posts. Posed once from
    the same body; per frame only the head turns to follow the ball. */
 const crew = [];
@@ -897,8 +913,8 @@ function umpireChair(x) {
 function addCrew(gltfScene, pose, pos, faceY) {
   const model = SkeletonUtils.clone(gltfScene), B = {};
   model.traverse(o => {
-    if (o.isBone) B[o.name.replace('mixamorig:', '').replace('mixamorig', '')] = o;
-    if (o.isSkinnedMesh) { dressPlayer(o, 'crew'); o.castShadow = true; o.frustumCulled = false; }
+    if (o.isBone) B[boneKey(o.name)] = o;
+    if (o.isSkinnedMesh) { (gltfScene.userData.athlete?dressAthlete:dressPlayer)(o, 'crew'); o.castShadow = true; o.frustumCulled = false; }
   });
   model.updateMatrixWorld(true);
   const X = new THREE.Vector3(1, 0, 0), Z = new THREE.Vector3(0, 0, 1);
@@ -935,8 +951,8 @@ function attachRealBody(h, gltfScene, tint) {
   const model = SkeletonUtils.clone(gltfScene);
   const bones = {};
   model.traverse(o => {
-    if (o.isBone) bones[o.name.replace('mixamorig:', '').replace('mixamorig', '')] = o;
-    if(o.isSkinnedMesh)dressPlayer(o,h===me);
+    if (o.isBone) bones[boneKey(o.name)] = o;
+    if(o.isSkinnedMesh)(gltfScene.userData.athlete?dressAthlete:dressPlayer)(o,h===me);
     if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; if (tint) { o.material = o.material.clone(); o.material.color.multiply(new THREE.Color(tint)); } }
   });
   scene.add(model);
@@ -1173,9 +1189,10 @@ function loadRealBodies() {
     } catch (e) { console.warn('crew', e); }
   };
   const fail = e => console.warn('model load failed, keeping simple body', e);
-  if (window.OPPONENT_GLB_B64) {
-    const bin = Uint8Array.from(atob(window.OPPONENT_GLB_B64), c => c.charCodeAt(0));
-    new GLTFLoader().parse(bin.buffer, '', done, fail);
+  const packed = window.ATHLETE_GLB_B64 || window.OPPONENT_GLB_B64;
+  if (packed) {
+    const bin = Uint8Array.from(atob(packed), c => c.charCodeAt(0));
+    new GLTFLoader().parse(bin.buffer, '', g => { g.scene.userData.athlete = !!window.ATHLETE_GLB_B64; done(g); }, fail);
   } else new GLTFLoader().load(MODEL_URL, done, undefined, fail);
 }
 if(ROLE==='display')loadRealBodies();

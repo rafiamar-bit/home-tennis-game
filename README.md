@@ -1,7 +1,7 @@
 <!-- README.md -->
 <div dir="rtl" align="right">
 
-<h1>טניס בבית <bdi>Home Tennis Motion 2.5.4</bdi></h1>
+<h1>טניס בבית <bdi>Home Tennis Motion 2.6.0</bdi></h1>
 
 <p>משחק טניס עם מעקב אחר הגוף והמחבט בעזרת מצלמה, אימון מודרך ומשחק מול יריב. אפשר לשקף את הטלפון לטלוויזיה.</p>
 
@@ -28,7 +28,7 @@
 
 Serve the repository root with `python3 -m http.server 8000`. Open `http://localhost:8000/` or append `?demo=1` for a camera-free demo. The root is also ready for static hosting on HTTPS, including GitHub Pages. The web pairing mode uses remote signaling.
 
-The editable scene and game logic live in `src/tennis.html`. The bundler includes timing and display helpers from `src/playback.mjs`, the optional swing controller in `src/swing.mjs` and local recording and export in `src/attempts.mjs`. Serve `vision-worker.js` from the same origin for off-thread inference. If a WebView cannot initialise the worker, the game uses the inline pipeline. The physics, camera and tracking modules live at the root. Use `npm install`, `npm run bundle` and `npm test`. The browser replays in `qa/replay.js`, `qa/motion-replay.js` and `qa/gesture-replay.js` exercise impact geometry, a ten-ball warm-up, target positions on both sides, missed samples and injected display delays. They use synthetic input. During local testing, `window.__tennis.timing.report()` gives rolling p50 and p95 values in milliseconds for the camera, network and frame scheduling. These are software estimates. Wall latency and physical contact require an external reference. Third-party components include Three.js, an adapted Mixamo model from the existing project and MediaPipe. See [audio credits](audio/CREDITS.txt) for the tennis recordings.
+The editable scene and game logic live in `src/tennis.html`. The bundler includes timing and display helpers from `src/playback.mjs`, the optional swing controller in `src/swing.mjs` and local recording and export in `src/attempts.mjs`. Serve `vision-worker.js` from the same origin for off-thread inference. If a WebView cannot initialise the worker, the game uses the inline pipeline. The physics, camera and tracking modules live at the root. Use `npm install`, `npm run bundle` and `npm test`. The browser replays in `qa/replay.js`, `qa/motion-replay.js` and `qa/gesture-replay.js` exercise impact geometry, a ten-ball warm-up, target positions on both sides, missed samples and injected display delays. They use synthetic input. During local testing, `window.__tennis.timing.report()` gives rolling p50 and p95 values in milliseconds for the camera, network and frame scheduling. These are software estimates. Wall latency and physical contact require an external reference. Third-party components include Three.js, the Microsoft Rocketbox athlete "Sports_Male_04" (MIT License, github.com/microsoft/Microsoft-Rocketbox) and MediaPipe. See [audio credits](audio/CREDITS.txt) for the tennis recordings.
 
 ## Android
 
