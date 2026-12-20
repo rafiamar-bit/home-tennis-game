@@ -118,6 +118,12 @@ public final class MainActivity extends Activity {
         });
         // Only bundled assets run in this WebView. It cannot load arbitrary web content.
         web.addJavascriptInterface(new AttemptMail(this),"TennisMail");
+        final Activity self=this;
+        web.addJavascriptInterface(new Object(){
+            @android.webkit.JavascriptInterface public void exit(){
+                self.runOnUiThread(new Runnable(){public void run(){self.finishAndRemoveTask();}});
+            }
+        },"TennisApp");
         setContentView(web);
         web.loadUrl(HOME);
     }

@@ -1,7 +1,7 @@
 <!-- README.md -->
 <div dir="rtl" align="right">
 
-<h1>טניס בבית <bdi>Home Tennis Motion 2.5.3</bdi></h1>
+<h1>טניס בבית <bdi>Home Tennis Motion 2.5.4</bdi></h1>
 
 <p>משחק טניס עם מעקב אחר הגוף והמחבט בעזרת מצלמה, אימון מודרך ומשחק מול יריב. אפשר לשקף את הטלפון לטלוויזיה.</p>
 

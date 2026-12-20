@@ -35,6 +35,8 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--lime)}
 #score{left:50%;transform:translateX(-50%);font-weight:700;text-align:center;padding:11px 24px;min-width:260px;font-size:clamp(16px,1.5vw,24px)}
 #score small{display:block;color:var(--muted);font-size:.72em;font-weight:500;padding-top:4px}
 #focusMode{right:2%}
+#controls>.overline{padding-left:46px}
+#menuClose{position:absolute;top:10px;left:10px;width:40px;height:40px;padding:0;border-radius:50%;font-size:18px;line-height:1;z-index:2}
 #controls{right:3vw;top:50%;transform:translateY(-50%);width:min(392px,94vw);max-height:94dvh;overflow:auto;padding:26px}
 .active #controls{top:76px;transform:none;max-height:calc(100dvh - 84px);z-index:4}
 #controls h1{font-size:clamp(28px,3.1vw,44px);letter-spacing:-1.2px;margin:12px 0 0}
@@ -147,7 +149,8 @@ body:not(.focus) #recLamp{display:none}
 </header>
 <div id="strike" hidden></div><div id="landing" hidden></div><button id="hear" hidden>הפעל צליל</button><div id="cue" role="status"></div><div id="banner"></div>
 <section id="controls" class="panel">
-  <div class="overline" dir="ltr"><i></i> HOME TENNIS &nbsp; / &nbsp; 2.5.3</div>
+  <button id="menuClose" type="button" aria-label="סגירה" title="סגירה">✕</button>
+  <div class="overline" dir="ltr"><i></i> HOME TENNIS &nbsp; / &nbsp; 2.5.4</div>
   <h1>עולים למגרש</h1>
   <p id="intro">כשהסימון הופך לירוק, הנף את המחבט קדימה. בעשרת כדורי החימום המשחק מתאים את התזמון לתנועה שלך.</p>
   <button id="quick" class="primary">התחל אימון עם מצלמה והקלטה</button>
@@ -2672,6 +2675,16 @@ function setMenu(open){
 }
 byId('focusMode').onclick=()=>setMenu(!game.paused);
 byId('resume').onclick=()=>setMenu(false);
+// Close: back to the court during a game; on the start screen, leave the app.
+byId('menuClose').onclick=()=>{
+  if(game.mode!=='idle'){setMenu(false);return;}
+  if(window.TennisApp?.exit){window.TennisApp.exit();return;}
+  window.close();
+  byId('controls').hidden=true;
+  const back=document.createElement('button');back.textContent='☰  תפריט';back.className='primary';
+  back.style.cssText='position:fixed;top:14px;right:14px;z-index:9';
+  back.onclick=()=>{byId('controls').hidden=false;back.remove();};document.body.append(back);
+};
 byId('demo').onclick=()=>{if(remote.connected)disconnect();if(tracker.on)stopCamera();play('training');game.demo=true;byId('hear').hidden=game.muted||actx?.state==='running';};
 function play(mode){
   attempts.end('paused',game.rally,clock);attempts.nextSession();
