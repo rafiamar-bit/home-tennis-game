@@ -38,12 +38,12 @@ jobs:
           sdkmanager "$image" 'emulator' > "$RUNNER_TEMP/sdk.log"
           echo no | avdmanager create avd --name tennis --package "$image"
           adb start-server
-          # Use the virtualisation device's group for the emulator process only.
-          prefix=()
+          # Only this runner group needs the disposable VM's KVM device.
           if ! test -w /dev/kvm; then
-            prefix=(sudo -u "$(id -un)" -g "$(stat -c %G /dev/kvm)" env HOME="$HOME" ANDROID_HOME="$ANDROID_HOME")
+            sudo chgrp "$(id -gn)" /dev/kvm
+            sudo chmod g+rw /dev/kvm
           fi
-          "${prefix[@]}" "$ANDROID_HOME/emulator/emulator" -avd tennis -port 5554 \
+          "$ANDROID_HOME/emulator/emulator" -avd tennis -port 5554 \
             -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader \
             -accel on -camera-front emulated -camera-back emulated -no-metrics \
             > "$RUNNER_TEMP/emulator.log" 2>&1 &
