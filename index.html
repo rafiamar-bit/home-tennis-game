@@ -70,6 +70,17 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--lime)}
 #feedback{bottom:3%;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:16px;pointer-events:none;font-size:clamp(14px,1.1vw,21px);line-height:1.5;padding:11px 21px;width:max-content;max-width:92vw}
 #impactMap{width:73px;height:87px;display:block}
 #fbTip{color:#c0d7df;font-size:.94em}
+#fbCoach{color:var(--lime);font-size:.94em;font-weight:600}#fbCoach small{display:block;color:#c0d7df;font-weight:400}
+#coachOpen{width:100%;margin-top:8px}
+#coachSum{width:min(760px,96vw);top:50%;left:50%;transform:translate(-50%,-50%);max-height:95dvh;overflow:auto;z-index:12;box-shadow:0 0 0 150vmax #000a}
+#coachSum h2{margin:0;font-size:22px}#coachLead{margin:6px 0 10px;color:var(--muted)}
+#coachKeys{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.ck{border:1px solid var(--line);border-radius:14px;padding:10px 12px}.ck b{display:block;font-size:30px;line-height:1.1;color:var(--fg)}
+.ck span{font-size:13px;color:var(--muted)}.ck i{font-style:normal;font-size:14px;margin-inline-start:6px}.ck i.up{color:var(--lime)}.ck i.down{color:#ff8e69}
+.ck canvas{width:100%;height:34px;display:block;margin-top:6px}
+#coachPlan{margin-top:10px;font-size:14px;line-height:1.55}#coachPlan h3{margin:8px 0 2px;font-size:16px}#coachPlan ul{margin:0;padding-inline-start:18px}
+#coachPlan .m{display:inline-block;margin:2px 0 2px 10px;color:var(--muted)}#coachPlan .m b{color:var(--fg)}
+@media(max-height:550px){#coachSum{padding:10px 14px}#coachSum h2{font-size:18px}.ck b{font-size:24px}.ck canvas{height:28px}#coachPlan{font-size:13px}}
 #stats{left:2%;top:82px;line-height:1.55;font-size:14px}
 .focus #stats{display:none!important}
 #camwrap{left:2%;bottom:3%;width:min(285px,30vw);padding:10px;text-align:center;z-index:4}
@@ -206,6 +217,7 @@ body:not(.focus) #recLamp{display:none}
   <div class="row"><button id="recordSwitch" aria-pressed="false">הפעלת הקלטה</button><button id="bAssist" aria-pressed="true">סיוע בחבטה · פעיל</button></div>
   <div class="row"><button id="bCam">הפעל מצלמה</button><button id="bPhone">חיבור טלפון</button></div>
   <div class="row"><button id="bView">מבט מהעיניים</button><button id="bFull">מסך מלא</button><button id="mute">צליל פעיל</button></div>
+  <button id="coachOpen">המאמן: סיכום ותוכנית</button>
   <button id="resume">חזרה למגרש</button>
   <small id="hint">בלי מצלמה אפשר לשחק בעכבר ובחיצים.</small>
   <button id="phoneMode">השתמש במכשיר הזה כמצלמת טלפון</button>
@@ -223,9 +235,15 @@ body:not(.focus) #recLamp{display:none}
   <div class="row"><button class="primary" id="sendAttempts">הכנת מייל</button><button id="nextPart" hidden>החלק הבא</button><button id="eraseAttempts">מחיקת אימון</button></div>
   <div id="mailPart"></div><div id="mailStatus" role="status"></div><div id="downloads"></div>
 </section>
+<section id="coachSum" role="dialog" aria-modal="true" aria-labelledby="coachTitle" class="panel" hidden>
+  <div class="archiveHead"><h2 id="coachTitle">סיכום אימון</h2><button id="coachClose">סגירה</button></div>
+  <p id="coachLead"></p>
+  <div id="coachKeys"></div>
+  <div id="coachPlan"></div>
+</section>
 <section id="feedback" class="panel" hidden>
   <div id="hitMap"><canvas width="156" height="186" id="impactMap" aria-label="מיקום המגע המשוער"></canvas></div>
-  <div><div id="fbBody"></div><div id="fbTip"></div></div>
+  <div><div id="fbBody"></div><div id="fbTip"></div><div id="fbCoach" hidden></div></div>
 </section>
 <div id="stats" class="panel"></div>
 <div id="camwrap" class="panel" hidden>
