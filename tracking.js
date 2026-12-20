@@ -123,13 +123,12 @@ globalThis.makeTennisTracking = function makeTennisTracking(THREE, physics) {
     best.score=clamp(best.score*1.23,0,1);
     return best;
   }
-  // Browser timestamps and round-trip measurements cover the camera and
-  // transport. External TV lag is unobservable, so estimate just the recurring
-  // component from multiple independent, near-plane forward strokes.
+  // Browser timestamps, sender mapping and half RTT are independent of
+  // the estimated display delay. Only repeated geometric evidence adjusts it.
   class Clock {
     constructor(){this.reset();}
     reset(){
-      this.network=0;this.rtt=[];this.screen=75;this.camera=40;this.residuals=[];
+      this.network=0;this.rtt=[];this.prior=75;this.screen=75;this.camera=40;this.residuals=[];
       this.lastPacket=-Infinity;this.lastTime=-Infinity;this.offset=null;
     }
     ping(ms){
@@ -160,13 +159,17 @@ globalThis.makeTennisTracking = function makeTennisTracking(THREE, physics) {
       return t;
     }
     observe(error){
-      if(!Number.isFinite(error)||Math.abs(error)>205)return;
-      this.residuals.push(this.screen+error);
-      if(this.residuals.length>9)this.residuals.shift();
-      if(this.residuals.length<4)return;
-      const center=median(this.residuals);
-      if(median(this.residuals.map(v=>Math.abs(v-center)))>42)return;
-      this.screen=clamp(this.screen+clamp((center-this.screen)*.32,-12,12),0,210);
+      if(!Number.isFinite(error)||Math.abs(error)>175)return false;
+      const a=this.residuals;
+      a.push(this.screen+error);if(a.length>5)a.shift();
+      if(a.length<3)return false;
+      const group=a.slice(-3),mid=median(group);
+      if(group.some(v=>Math.abs(v-mid)>28))return false;
+      const correction=mid-this.screen;
+      if(Math.abs(correction)<12)return false;
+      const prior=this.prior??75;
+      this.screen=clamp(this.screen+clamp(correction,-82,82),Math.max(0,prior-115),Math.min(230,prior+132));
+      return true;
     }
     get latency(){return this.camera+this.network+this.screen;}
   }
@@ -269,7 +272,10 @@ globalThis.makeTennisTracking = function makeTennisTracking(THREE, physics) {
         const speed=v.distanceTo(prior)/delta;
         return v.lerp(prior,Math.exp(-dt*(15+speed*10)));
       });
-      const current={t,f,wr,joints,velocity:this.v.clone(),rim:!!m.rim,hand:m.hand};
+      const coherent=consecutive&&prev.velocity.dot(this.v)>0&&this.v.length()<24&&
+        prev.f.axis.dot(f.axis)>.84&&prev.f.n.dot(f.n)>.78&&prev.hand===m.hand;
+      const current={t,f,wr,joints,velocity:this.v.clone(),rim:!!m.rim,hand:m.hand,
+        confidence:m.confidence,previousFace:consecutive?prev.f:null,continuous:!!consecutive,delta,coherent};
       this.last=current;
       return {current,previous:consecutive?prev:null};
     }

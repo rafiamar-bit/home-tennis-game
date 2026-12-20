@@ -1,12 +1,12 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.rafiamar.hometennis" android:versionName="2.4.0" android:versionCode="240">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.rafiamar.hometennis.motion" android:versionName="2.5.0" android:versionCode="250">
   <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
   <uses-permission android:name="android.permission.CAMERA"/>
   <uses-feature android:name="android.hardware.camera" android:required="false"/>
   <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
   <uses-feature android:name="android.hardware.camera.any" android:required="false"/>
-  <application android:label="Home Tennis" android:icon="@drawable/court" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
+  <application android:label="Home Tennis Motion" android:icon="@drawable/court" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
     android:allowBackup="false" android:usesCleartextTraffic="false" android:hardwareAccelerated="true" android:appCategory="game" android:supportsRtl="true">
-    <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="sensorLandscape"
+    <activity android:name="com.rafiamar.hometennis.MainActivity" android:exported="true" android:screenOrientation="sensorLandscape"
       android:configChanges="keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode">
       <intent-filter>
         <action android:name="android.intent.action.MAIN"/>

@@ -24,3 +24,4 @@ vendor/pose_landmarker_lite.task
 vendor/vision.js
 vendor/vision_wasm_internal.js
 vendor/vision_wasm_internal.wasm
+vision-worker.js

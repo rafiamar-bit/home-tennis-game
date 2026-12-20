@@ -1,9 +1,11 @@
+// MainActivity.java
 package com.rafiamar.hometennis;
 
 import android.Manifest;
 import android.app.Activity;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.hardware.display.DisplayManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.*;
@@ -16,6 +18,22 @@ public final class MainActivity extends Activity {
     private static final String HOME="https://"+HOST+"/index.html";
     private static final int CAMERA_REQUEST=407;
     private WebView web;
+    private DisplayManager displays;
+    private final DisplayManager.DisplayListener displayEvents=new DisplayManager.DisplayListener(){
+        public void onDisplayAdded(int id){reportDisplay();}
+        public void onDisplayRemoved(int id){reportDisplay();}
+        public void onDisplayChanged(int id){reportDisplay();}
+    };
+    private void reportDisplay(){
+        if(!enabled||web==null||displays==null)return;
+        Display primary=getWindowManager().getDefaultDisplay();
+        boolean external=false;
+        for(Display d:displays.getDisplays()){
+            if(d.getDisplayId()!=primary.getDisplayId()&&d.getState()==Display.STATE_ON
+                &&(d.getFlags() & Display.FLAG_PRIVATE)==0){external=true;break;}
+        }
+        web.evaluateJavascript("window.courtOutput && window.courtOutput("+external+","+primary.getRefreshRate()+")",null);
+    }
     private PermissionRequest requesting;
     private boolean enabled,paused;
     private boolean local(Uri u){
@@ -50,6 +68,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onCreate(Bundle b){
         super.onCreate(b);
+        displays=(DisplayManager)getSystemService(DISPLAY_SERVICE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         Display d=getWindowManager().getDefaultDisplay();
         Display.Mode best=d.getMode();
@@ -81,7 +100,7 @@ public final class MainActivity extends Activity {
                     return new WebResourceResponse(type,type.startsWith("text")||p.endsWith(".js")?"UTF-8":null,stream);
                 }catch(IOException e){return missing();}
             }
-            @Override public void onPageFinished(WebView view,String url){enabled=HOME.equals(url);}
+            @Override public void onPageFinished(WebView view,String url){enabled=HOME.equals(url);reportDisplay();}
         });
         web.setWebChromeClient(new WebChromeClient(){
             @Override public void onPermissionRequest(PermissionRequest req){
@@ -112,10 +131,13 @@ public final class MainActivity extends Activity {
             web.evaluateJavascript("window.courtPause && window.courtPause()",null);
             paused=true;
         }
+        if(displays!=null)displays.unregisterDisplayListener(displayEvents);
         web.onPause();super.onPause();
     }
     @Override protected void onResume(){
         super.onResume();web.onResume();immersive();
+        if(displays!=null)displays.registerDisplayListener(displayEvents,null);
+        reportDisplay();
         if(paused){paused=false;web.evaluateJavascript("window.courtReturn && window.courtReturn()",null);}
     }
     @Override protected void onDestroy(){

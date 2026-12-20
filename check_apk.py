@@ -37,8 +37,8 @@ def check(p,mode):
  print('guide',p.evaluate('[__tennis.predictMeet()?.time,document.querySelector("#cue").innerText,__tennis.ball.p,document.querySelector("#strike").hidden]'))
  p.screenshot(path=mode+'play.png')
  for hand in ['R','L']:
-  print('pose',p.evaluate("""hand=>{const t=__tennis,{game,me,profile,remote,wp,input,realBodies,physics,THREE}=t;
-    t.play('training');game.demo=false;remote.connected=true;t.resetTracking();game.cameraExpected=true;const m=hand==='R'?1:-1;
+  sample=p.evaluate("""hand=>{const t=__tennis,{game,me,profile,remote,wp,input,realBodies,physics,THREE}=t;
+    t.play('training');game.view='tp';game.demo=false;remote.connected=true;t.resetTracking();game.cameraExpected=true;const m=hand==='R'?1:-1;
     const body=Array.from({length:33},()=>[0,0,0]);
     for(const i of [0,1]){const side=i===0?-1:1;
      body[11+i]=[side*.2,.48,-.09];body[13+i]=[side*.38,.22,-.05];body[15+i]=[side*.46,.08,-.26];
@@ -50,18 +50,23 @@ def check(p,mode):
     const rb=realBodies.find(q=>q.h===me);
     const p=wp(rb.racket,0,-physics.rim.offset,0);
     return [me.holding,profile.ready,p.x,p.distanceTo(profile.last.f.center),wp(rb.racket).distanceTo(wp(rb.bones[hand==='R'?'RightHand':'LeftHand'])),getComputedStyle(camwrap).display];
-  }""",hand))
+  }""",hand)
+  print('pose',sample)
+  assert sample[0]==hand and sample[1] and sample[2]*(1 if hand=='R' else -1)>.2
+  assert sample[3]<.002 and sample[4]<.04 and sample[5]!='none',sample
   p.screenshot(path=mode+hand+'.png')
  p.evaluate("""()=>{const t=__tennis;t.remote.connected=false;t.tracker.visible=false;camwrap.hidden=true;t.play('training');t.game.timer=100;t.input.pz=17;testFrame(performance.now()+90);testFrame(performance.now()+190)}""")
  print('retreat',p.evaluate('[__tennis.camera.position.z,__tennis.me.root.position.z]'))
  p.screenshot(path=mode+'back.png')
  if mode=='cpu':
   print('replay',p.evaluate('async()=>{__tennis.resetTracking();'+Path('qa/replay.js').read_text()+';return replay()}'))
+  print('motion',p.evaluate('async()=>{__tennis.resetTracking();'+Path('qa/motion-replay.js').read_text()+';return motionReplay()}'))
  if mode=='gpu':
   p.evaluate('quick.click()')
   p.wait_for_function('!__tennis.tracker.busy&&__tennis.tracker.handLm',polling=300,timeout=32000)
   for i in range(3):p.evaluate('testFrame(performance.now())');p.wait_for_timeout(150)
   print('camera',p.evaluate('[__tennis.cam.describe(),__tennis.tracker.seq,__tennis.tracker.on,camwrap.hidden,getComputedStyle(camwrap).display]'))
+  assert p.evaluate("__tennis.tracker.on && !camwrap.hidden && __tennis.game.view==='fp' && __tennis.game.warmup.active")
   p.screenshot(path='apkcamera.png')
  print('errors',errors)
  assert not errors

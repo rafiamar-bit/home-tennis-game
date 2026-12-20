@@ -1,0 +1,104 @@
+// playback.mjs
+// The wall, camera and renderer have independent clocks. Everything below
+// uses monotonic milliseconds. Never extrapolate a pose for a line call.
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const median=a=>a.slice().sort((x,y)=>x-y)[a.length>>1];
+export class Timing {
+  constructor(){this.clear();}
+  clear(){
+    this.samples={camera:[],render:[],interval:[],gap:[],decision:[],network:[]};
+    this.lastPose=null;this.lastDraw=null;this.losses=0;this.redos=0;
+    this.history=[];this.deferred=0;
+  }
+  sample(name,x){
+    if(!Number.isFinite(x)||x<0)return;
+    const a=this.samples[name];a.push(x);if(a.length>240)a.shift();
+  }
+  draw(time,done){
+    if(this.lastDraw!=null&&time-this.lastDraw<500)this.sample('interval',time-this.lastDraw);
+    this.lastDraw=time;this.sample('render',done-time);
+    this.history.push({time,done});if(this.history.length>60)this.history.shift();
+  }
+  pose(t,age,network){
+    if(this.lastPose!=null&&t>this.lastPose)this.sample('gap',t-this.lastPose);
+    this.lastPose=t;this.sample('camera',age);this.sample('network',network);
+  }
+  report(){
+    const out={};
+    for(const [k,x] of Object.entries(this.samples)){
+      const s=x.slice().sort((a,b)=>a-b);
+      const p=q=>s.length?+s[Math.ceil(q*s.length)-1].toFixed(1):null;
+      out[k]={n:s.length,p50:p(.5),p95:p(.95)};
+    }
+    return {...out,lost:this.losses,replayed:this.redos,deferred:this.deferred};
+  }
+  // Estimate the local render queue separately from any external transport.
+  displayEstimate(external,refresh=60){
+    const frame=1000/clamp(refresh,30,144);
+    const work=this.samples.render;
+    return clamp(Math.round((work.length>10?median(work):8)+1.25*frame),12,55)+(external?74:0);
+  }
+}
+
+// Learn a persistent time bias from geometry only. A single early/late
+// swing is never a reason to move the clock. Only affects subsequent feeds.
+// Find the moment the racket crosses the incoming line in 3D, then compare
+// timestamps there. A speed peak is NOT a contact event.
+export function crossing(prev,cur,at){
+  if(!at||at.v.z<3||!prev||cur.t<=prev.t||cur.t-prev.t>=100)return null;
+  const hand=cur.f.center.clone().sub(prev.f.center);
+  if(hand.z>=-.015||hand.length()*1000/(cur.t-prev.t)<2.35)return null;
+  const line=at.v.clone().normalize();
+  const toPath=at.p.clone().sub(prev.f.center).projectOnPlane(line);
+  const side=hand.clone().projectOnPlane(line);
+  const d=side.lengthSq();
+  if(d<.00008)return null;
+  const k=toPath.dot(side)/d;
+  if(k<0||k>1||toPath.addScaledVector(side,-k).length()>.086)return null;
+  const p=prev.f.center.clone().addScaledVector(hand,k);
+  const shift=(p.z-.0335-at.p.z)/at.v.z;
+  if(Math.abs(shift)>.175||Math.abs(cur.f.n.z)<.58)return null;
+  return {error:prev.t+(cur.t-prev.t)*k-(at.t+1000*shift),distance:toPath.length(),depth:p.z};
+}
+export class Reach {
+  constructor(){this.clear();}
+  clear(){this.R=[];this.L=[];}
+  get(side){const a=this[side];return a.length<3?.65:clamp(median(a),.42,.86);}
+  add(side,depth){
+    if(!Number.isFinite(depth)||depth<.35||depth>.95)return;
+    const a=this[side];a.push(depth);if(a.length>9)a.shift();
+  }
+}
+
+// Only the visible racket may lead a measurement. Limit reach to 8 cm,
+// brake on reversal and never bridge a gap in the source video.
+export function presentPose(p,ms,physics){
+  if(!p?.previousFace||!p.continuous||ms<1||ms>115||!p.coherent||p.velocity.length()<.28)return p;
+  const lead=Math.min(.016,ms/1000,.08/p.velocity.length());
+  const f=physics.mixFrame(p.previousFace,p.f,1+Math.min(.45,lead/p.delta));
+  f.center.copy(p.f.center).addScaledVector(p.velocity,lead);
+  return {...p,f};
+}
+
+// Hold a planted foot in world space until it rises or pushes off.
+// Incoming joints can be re-used for several render frames at 120 Hz.
+export function support(foot,p,t,confidence){
+  if(!foot||t<foot.t||t-foot.t>150)return {p:p.clone(),last:p.clone(),t,fixed:false};
+  if(foot.t===t)return foot;
+  const dt=(t-foot.t)*.001;
+  const speed=p.distanceTo(foot.last)/dt;
+  const ground=confidence>.48 && p.y<.145;
+  const fixed=foot.fixed?ground&&speed<1.25&&p.distanceTo(foot.p)<.082:ground&&speed<.34;
+  const target=fixed&&foot.fixed?foot.p.clone():p.clone();
+  if(fixed)target.y=.088;
+  return {p:target,last:p.clone(),t,fixed};
+}
+export function advance(ball,seconds,dt,step,event,active){
+  const total=clamp(seconds,0,.36);
+  let remaining=total;
+  while(remaining>1e-6&&active()){
+    const h=Math.min(remaining,dt);
+    step(ball,h,event);remaining-=h;
+  }
+  return total-remaining;
+}

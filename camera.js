@@ -1,7 +1,7 @@
 // camera.js
 /* Camera controls shared by the display and phone. A camera is only opened
    by a user action. The browser may expose fewer controls than the device. */
-globalThis.makeTennisCamera = function makeTennisCamera(media, video, select, onReset, onLost) {
+globalThis.makeTennisCamera = function makeTennisCamera(media, video, select, onReset, onLost, onFrame) {
   const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
   let stream=null,job=0,active='',frames=[],pending=false,lastZoom=0,changes=0,watch=null,stamp=null;
   const save=choice=>{try{localStorage.setItem('tennis.input',choice);}catch{}};
@@ -44,6 +44,7 @@ globalThis.makeTennisCamera = function makeTennisCamera(media, video, select, on
       if(stale(id))return;
       stamp={now,media:meta.mediaTime,capture:meta.captureTime};
       watchFrames(id);
+      onFrame?.(now);
     });
   }
   async function constraints(t,options){
@@ -126,8 +127,10 @@ globalThis.makeTennisCamera = function makeTennisCamera(media, video, select, on
   }
   function age(now,dt){
     if(stamp && Number.isFinite(stamp.capture) && now>=stamp.capture && now-stamp.capture<450)return now-stamp.capture;
-    const delivery=stamp?clamp(now-stamp.now,0,dt*1000):0;
-    return delivery+clamp(dt*650,8,70);
+    const period=1000/(info().frameRate||1/dt);
+    const delivery=stamp?clamp(now-stamp.now,0,period*2):0;
+    // A skipped inference is not a longer exposure.
+    return delivery+clamp(period*.65,8,70);
   }
   return {open,stop,fit,describe,age,info,time:()=>stamp?.media??video.currentTime,get busy(){return pending;},get active(){return !!stream;}};
 };
