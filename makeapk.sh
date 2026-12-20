@@ -15,12 +15,16 @@ while IFS= read -r asset; do
   mkdir -p "$OUT/assets/$(dirname "$asset")"
   cp "$asset" "$OUT/assets/$asset"
 done < "$A/assets.txt"
+# An optional private build may prefill the recipient. Never package this in a public release.
+if [ -n "${TENNIS_RECIPIENT_FILE:-}" ]; then
+  cp "$TENNIS_RECIPIENT_FILE" "$OUT/assets/recipient.txt"
+fi
 "$TOOLS/aapt2" compile --dir "$A/res" -o "$OUT/res.zip"
 "$TOOLS/aapt2" link -o "$OUT/app.apk" -I "$PLATFORM" --manifest "$A/AndroidManifest.xml" -A "$OUT/assets" "$OUT/res.zip"
 if [ -e "$SDK/ecj-3.36.0.jar" ]; then
- java -jar "$SDK/ecj-3.36.0.jar" -nowarn -source 1.8 -target 1.8 -proc:none -bootclasspath "$PLATFORM" -d "$OUT/classes" "$A/MainActivity.java"
+ java -jar "$SDK/ecj-3.36.0.jar" -nowarn -source 1.8 -target 1.8 -proc:none -bootclasspath "$PLATFORM" -d "$OUT/classes" "$A/MainActivity.java" "$A/AttemptFiles.java" "$A/AttemptMail.java"
 else
- javac -source 8 -target 8 -bootclasspath "$PLATFORM" -d "$OUT/classes" "$A/MainActivity.java"
+ javac -source 8 -target 8 -bootclasspath "$PLATFORM" -d "$OUT/classes" "$A/MainActivity.java" "$A/AttemptFiles.java" "$A/AttemptMail.java"
 fi
 "$TOOLS/d8" --lib "$PLATFORM" --min-api 26 --output "$OUT/dex" "$OUT"/classes/com/rafiamar/hometennis/*.class
 python3 - "$OUT" <<'PY'

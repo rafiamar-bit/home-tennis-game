@@ -116,6 +116,8 @@ public final class MainActivity extends Activity {
                 if(requesting==req)requesting=null;
             }
         });
+        // Only bundled assets run in this WebView. It cannot load arbitrary web content.
+        web.addJavascriptInterface(new AttemptMail(this),"TennisMail");
         setContentView(web);
         web.loadUrl(HOME);
     }

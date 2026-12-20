@@ -61,6 +61,7 @@ def check(p,mode):
  if mode=='cpu':
   print('replay',p.evaluate('async()=>{__tennis.resetTracking();'+Path('qa/replay.js').read_text()+';return replay()}'))
   print('motion',p.evaluate('async()=>{__tennis.resetTracking();'+Path('qa/motion-replay.js').read_text()+';return motionReplay()}'))
+  print('gestures',p.evaluate('async()=>{__tennis.resetTracking();'+Path('qa/gesture-replay.js').read_text()+';return gestureReplay()}'))
  if mode=='gpu':
   p.evaluate('quick.click()')
   p.wait_for_function('!__tennis.tracker.busy&&__tennis.tracker.handLm',polling=300,timeout=32000)

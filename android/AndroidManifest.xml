@@ -1,11 +1,18 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.rafiamar.hometennis.motion" android:versionName="2.5.0" android:versionCode="250">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.rafiamar.hometennis.motion" android:versionName="2.5.1" android:versionCode="251">
   <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
   <uses-permission android:name="android.permission.CAMERA"/>
   <uses-feature android:name="android.hardware.camera" android:required="false"/>
   <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
   <uses-feature android:name="android.hardware.camera.any" android:required="false"/>
+  <queries>
+    <intent><action android:name="android.intent.action.SENDTO"/><data android:scheme="mailto"/></intent>
+    <intent><action android:name="android.intent.action.SEND_MULTIPLE"/><data android:mimeType="*/*"/></intent>
+  </queries>
   <application android:label="Home Tennis Motion" android:icon="@drawable/court" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
     android:allowBackup="false" android:usesCleartextTraffic="false" android:hardwareAccelerated="true" android:appCategory="game" android:supportsRtl="true">
+    <provider android:name="com.rafiamar.hometennis.AttemptFiles"
+      android:authorities="com.rafiamar.hometennis.motion.attempts"
+      android:grantUriPermissions="true" android:exported="false"/>
     <activity android:name="com.rafiamar.hometennis.MainActivity" android:exported="true" android:screenOrientation="sensorLandscape"
       android:configChanges="keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode">
       <intent-filter>

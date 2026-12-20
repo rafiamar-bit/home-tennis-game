@@ -8,6 +8,8 @@ on:
       - HomeTennis.apk.sha256
       - .github/workflows/android-smoke.yml
       - qa/android-smoke.py
+      - qa/mail-smoke.sh
+      - qa/AttemptInbox.java
 
 permissions:
   contents: read
@@ -25,6 +27,10 @@ jobs:
       - name: Check the published package
         run: |
           sha256sum --check HomeTennis.apk.sha256
+          if unzip -Z1 HomeTennis.apk | grep -Fx 'assets/recipient.txt' > /dev/null; then
+            echo 'Refusing a prefilled public package'
+            exit 1
+          fi
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
           "$signer" verify HomeTennis.apk
           npm ci --ignore-scripts --no-audit --no-fund
@@ -81,3 +87,5 @@ jobs:
             adb logcat -b crash -d | tail -20
             exit 1
           fi
+          echo 'Testing a local video and mail draft with two disposable Android applications'
+          bash qa/mail-smoke.sh

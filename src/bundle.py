@@ -1,6 +1,6 @@
 # bundle.py
 from pathlib import Path
-import subprocess
+import json,subprocess
 dist=Path(__file__).resolve().parent.parent
 s=Path(__file__).with_name('tennis.html').read_text()
 s=s[:s.index('<script type="importmap">')]+s[s.index('<script src="models'):]
@@ -11,5 +11,6 @@ js=js.replace("const fs=window.localVision?localVision.files():await vision.File
 js=js.replace("modelAssetPath:'https://storage.googleapis.com/mediapipe-models/'+url","modelAssetPath:new URL('./vendor/'+url.split('/').pop(),location.href).href")
 code=subprocess.run(['node_modules/.bin/esbuild','--bundle','--minify','--format=esm','--external:https://*','--external:./vendor/*'],input=js,text=True,stdout=subprocess.PIPE,check=True).stdout
 (dist/'game.js').write_text(code)
-(dist/'index.html').write_text(s[:a]+'<script type="module" src="./game.js"></script></body></html>')
+version=json.loads((dist/'package.json').read_text())['version']
+(dist/'index.html').write_text(s[:a]+f'<script type="module" src="./game.js?v={version}"></script></body></html>')
 assert all(k in code for k in ['vendor/vision.js','vision_wasm_internal.wasm','./vendor/'])

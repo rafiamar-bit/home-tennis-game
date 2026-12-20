@@ -105,7 +105,29 @@ body.rally.focus #strike{width:clamp(20px,3.9vh,46px);border-width:1.5px;box-sha
 body.rally.focus #strike:after{border-width:1.5px}
 body.rally.focus #landing{border-width:1.5px;opacity:.62}
 #score bdi{color:var(--lime)}
+#bAssist[aria-pressed="true"]{color:#e4ff91}
+body.rally.focus #score.signal{opacity:1;background:var(--lime);color:#062622}
+body.rally.focus #score.aim{opacity:1;color:#f2ffd9}
 @media(max-height:550px){body.rally.focus #top>*{font-size:12px;padding:5px 9px}body.rally.focus #camwrap:not([hidden]){min-width:0;width:20vw}body.rally.focus #camstatus{padding-top:2px}}
+#recNotice{display:block;color:#d1e2eb;font-size:13px;line-height:1.4;margin-top:6px}
+#recLamp{position:fixed;z-index:6;right:2%;top:76px;font-size:13px;min-height:30px;padding:5px 12px;color:#ffd7d4;background:#451c2eec;border:1px solid #fe8a9080}
+body:not(.focus) #recLamp{display:none}
+#history{width:min(760px,96vw);top:50%;left:50%;transform:translate(-50%,-50%);max-height:95dvh;overflow:auto;z-index:12;box-shadow:0 0 0 150vmax #000a}
+#history h2{margin:0;font-size:23px}
+.archiveHead,.archiveCols{display:flex;gap:12px;justify-content:space-between;align-items:center}
+.archiveCols{align-items:flex-start;margin:10px 0}
+.archiveCols>div:first-child{flex:1;min-width:0}
+#attemptList{width:41%;max-height:34dvh;overflow:auto;display:grid;gap:5px}
+#attemptList button{font-size:14px;text-align:right;min-height:32px;padding:7px 10px}
+#attemptList button:focus{color:var(--lime);border-color:var(--lime)}
+#history select,#history input{width:100%;margin-top:6px}
+#history video{width:100%;max-height:32dvh;background:#000;border-radius:12px}
+#clipInfo,#mailPart,#mailStatus{font-size:14px;line-height:1.5;color:#d6e9f5}
+#downloads{display:flex;flex-wrap:wrap;gap:8px;direction:ltr}
+#downloads a{color:var(--lime)}
+#eraseAttempts{color:#ffbcb6}
+@media(max-height:550px){#recLamp{top:50px;font-size:11px;padding:4px 7px}#history{padding:10px 14px}#history h2{font-size:18px}#recipientBox{display:flex;gap:10px;align-items:center}#recipientBox input{flex:1}}
+@media(max-width:515px){.archiveCols{display:block}#attemptList{width:100%;max-height:22dvh;margin-top:9px}#history{padding:14px}}
 </style>
 <script src="models/opponent_model.js"></script>
 <script src="physics.js"></script>
@@ -122,10 +144,12 @@ body.rally.focus #landing{border-width:1.5px;opacity:.62}
 </header>
 <div id="strike" hidden></div><div id="landing" hidden></div><button id="hear" hidden>הפעל צליל</button><div id="cue" role="status"></div><div id="banner"></div>
 <section id="controls" class="panel">
-  <div class="overline" dir="ltr"><i></i> HOME TENNIS &nbsp; / &nbsp; 2.5.0</div>
+  <div class="overline" dir="ltr"><i></i> HOME TENNIS &nbsp; / &nbsp; 2.5.1</div>
   <h1>עולים למגרש</h1>
-  <p id="intro">מתחילים בעשרה כדורים נוחים. המצלמה מזהה את העמידה ואת יד המחבט באופן אוטומטי.</p>
-  <button id="quick" class="primary">התחל אימון עם מצלמה <span>←</span></button>
+  <p id="intro">כשהסימון הופך לירוק, הנף את המחבט קדימה. בעשרת כדורי החימום המשחק מתאים את התזמון לתנועה שלך.</p>
+  <button id="quick" class="primary">התחל אימון עם מצלמה והקלטה</button>
+  <small id="recNotice">הסרטונים נשמרים במכשיר ללא קול. השליחה במייל באישורך.</small>
+  <div id="recControls" class="row"><button id="plain">אימון ללא הקלטה</button><button id="archive">ניסיונות ומייל</button></div>
   <button id="demo" style="width:100%;margin-top:8px">צפייה בהדגמה ללא מצלמה ▷</button><div class="row"><button id="bTrain">אימון</button><button id="bMatch">משחק מול יריב</button></div>
   <div class="row">
     <select id="sTrainPat" aria-label="סוג האימון">
@@ -145,11 +169,25 @@ body.rally.focus #landing{border-width:1.5px;opacity:.62}
       <option value="auto">יד אוטומטית</option><option value="R">יד ימין</option><option value="L">יד שמאל</option>
     </select>
   </div>
+  <div class="row"><button id="recordSwitch" aria-pressed="false">הפעלת הקלטה</button><button id="bAssist" aria-pressed="true">סיוע בחבטה · פעיל</button></div>
   <div class="row"><button id="bCam">הפעל מצלמה</button><button id="bPhone">חיבור טלפון</button></div>
   <div class="row"><button id="bView">מבט מהעיניים</button><button id="bFull">מסך מלא</button><button id="mute">צליל פעיל</button></div>
   <button id="resume">חזרה למגרש</button>
   <small id="hint">בלי מצלמה אפשר לשחק בעכבר ובחיצים.</small>
   <button id="phoneMode">השתמש במכשיר הזה כמצלמת טלפון</button>
+</section>
+<button id="recLamp" hidden aria-label="פתיחת ניסיונות ומייל">מקליט</button>
+<section id="history" role="dialog" aria-modal="true" aria-labelledby="historyTitle" class="panel" hidden>
+  <div class="archiveHead"><h2 id="historyTitle">ניסיונות חבטה</h2><button id="closeHistory">סגירה</button></div>
+  <select id="sessions" aria-label="בחירת אימון"></select>
+  <div class="archiveCols">
+    <div><video id="clip" controls playsinline muted hidden></video><div id="clipInfo"></div></div>
+    <div id="attemptList"></div>
+  </div>
+  <div id="recipientBox"><label for="recipient">כתובת המייל שלי</label>
+    <input id="recipient" dir="ltr" type="email" autocomplete="email" maxlength="254" placeholder="name@example.com"></div>
+  <div class="row"><button class="primary" id="sendAttempts">הכנת מייל</button><button id="nextPart" hidden>החלק הבא</button><button id="eraseAttempts">מחיקת אימון</button></div>
+  <div id="mailPart"></div><div id="mailStatus" role="status"></div><div id="downloads"></div>
 </section>
 <section id="feedback" class="panel" hidden>
   <div id="hitMap"><canvas width="156" height="186" id="impactMap" aria-label="מיקום המגע המשוער"></canvas></div>
@@ -179,4 +217,4 @@ body.rally.focus #landing{border-width:1.5px;opacity:.62}
 </div>
 <video id="cam" playsinline muted style="display:none"></video>
 
-<script type="module" src="./game.js"></script></body></html>
+<script type="module" src="./game.js?v=2.5.1"></script></body></html>

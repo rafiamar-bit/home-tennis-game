@@ -7,7 +7,7 @@ export class Timing {
   constructor(){this.clear();}
   clear(){
     this.samples={camera:[],render:[],interval:[],gap:[],decision:[],network:[]};
-    this.lastPose=null;this.lastDraw=null;this.losses=0;this.redos=0;
+    this.lastPose=null;this.lastDraw=null;this.losses=0;this.redos=0;this.assisted=0;
     this.history=[];this.deferred=0;
   }
   sample(name,x){
@@ -30,7 +30,7 @@ export class Timing {
       const p=q=>s.length?+s[Math.ceil(q*s.length)-1].toFixed(1):null;
       out[k]={n:s.length,p50:p(.5),p95:p(.95)};
     }
-    return {...out,lost:this.losses,replayed:this.redos,deferred:this.deferred};
+    return {...out,lost:this.losses,replayed:this.redos,assisted:this.assisted,deferred:this.deferred};
   }
   // Estimate the local render queue separately from any external transport.
   displayEstimate(external,refresh=60){

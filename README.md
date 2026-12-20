@@ -1,12 +1,15 @@
 <!-- README.md -->
 <div dir="rtl" align="right">
 
-<h1>טניס בבית <bdi>Home Tennis Motion 2.5.0</bdi></h1>
+<h1>טניס בבית <bdi>Home Tennis Motion 2.5.1</bdi></h1>
 
 <p>משחק טניס עם מעקב אחר הגוף והמחבט בעזרת מצלמה, אימון מודרך ומשחק מול יריב. אפשר לשקף את הטלפון לטלוויזיה.</p>
 
-<p>לחיצה על התחלת אימון עם מצלמה פותחת את המגרש בגובה העיניים. לאחר אישור המצלמה, עמידה נוחה קובעת את נקודת המוצא. במסלול המאמן האישי מתחילים בעשרה כדורי חימום לאותו צד. המשחק מתאים את הכדורים לתנועה, וממשיך לשיעורים אוטומטית. תפריט המגרש מאפשר לעבור למבט מאחור או לבחור עדשה ויד.</p>
-<p><b>אנדרואיד.</b> לגרסה הזאת מזהה התקנה נפרד, כך שהיא יכולה לפעול לצד גרסה קודמת שנחתמה במפתח אחר. נתוני האימון נשמרים בנפרד.</p>
+<p><b>איך מתחילים.</b> בחרו בהתחל אימון עם מצלמה והקלטה או באימון ללא הקלטה. לאחר אישור המצלמה, עמידה נוחה קובעת את נקודת המוצא. בכדורי החימום מופיע הסבר לאיזה צד להתכונן. כשהסימון בראש המסך הופך לירוק ומופיע להניף עכשיו, התחילו את התנועה קדימה. בתפריט אפשר לבחור עדשה, יד ומבט מאחור.</p>
+<p><b>סיוע בחבטה.</b> המשחק בודק תחילה מגע בין הכדור למחבט. כשעומק התנועה אינו ברור, הסיוע יכול לזהות גם תנופת יד קרובה לכדור לפי הכיוון, הטווח והתזמון. המשוב מציין מתי הופעל סיוע. אפשר לכבות אותו בתפריט. ללא מצלמה אפשר לחבוט במקש הרווח או בלחיצה או גרירה על המגרש.</p>
+<p><b>צפייה ושליחה.</b> במצב הקלטה עם מצלמה מקומית נשמר במכשיר סרטון ללא קול לכל כדור, כולל החטאות. לצד הסרטון נשמרים מסלול הכדור, תנועת המחבט, פרקי זמן שבהם המעקב נקטע והסיבה המשוערת לתוצאה. באובדן מצלמה, בהיעדר תמיכה בהקלטה או בחיבור למצלמה מרוחקת ייתכן שיישמרו נתונים בלבד. לשמירה על פרטיות, אפשר לעצור את ההקלטה בתפריט ולמחוק אימון במסך הניסיונות.</p>
+<p>באנדרואיד בחרו בניסיונות ומייל ובכפתור הכנת מייל. ודאו שהנמען נכון ואשרו את השליחה באפליקציית המייל. בגרסה הציבורית מזינים את כתובת היעד בפעם הראשונה. אימון ארוך מחולק למספר הודעות. כפתור החלק הבא עובר לקבוצת הקבצים הבאה. בדפדפן אפשר לשתף או להוריד את הקבצים. המשחק אינו מעלה סרטונים לשרת. ההקלטות נשארות במכשיר גם אחרי השיתוף, כל עוד יש מקום והאחסון המקומי נשמר.</p>
+<p><b>אנדרואיד.</b> הגרסה החתומה מתאימה לעדכון ישיר מעל Home Tennis Motion 2.5.0. לגרסאות ישנות עם מזהה התקנה אחר יש אחסון נפרד.</p>
 <ul dir="rtl">
 <li><a href="https://rafiamar-bit.github.io/home-tennis-game/">פתיחת המשחק בדפדפן</a></li>
 <li><a href="https://github.com/rafiamar-bit/home-tennis-game/raw/refs/heads/main/HomeTennis.apk">הורדת הגרסה החתומה לאנדרואיד</a> למכשירים עם Android 8 ומעלה וגרסה עדכנית של Android System WebView. המשחק מבקש הרשאת מצלמה בלבד.</li>
@@ -25,7 +28,7 @@
 
 Serve the repository root with `python3 -m http.server 8000`. Open `http://localhost:8000/` or append `?demo=1` for a camera-free demo. The root is also ready for static hosting on HTTPS, including GitHub Pages. The web pairing mode uses remote signaling.
 
-The editable scene and game logic live in `src/tennis.html`. The timing and display helpers in `src/playback.mjs` are included by the bundler. Serve `vision-worker.js` from the same origin for off-thread inference. If a WebView cannot initialise the worker, the game uses the inline pipeline. The physics, camera and tracking modules live at the root. Use `npm install`, `npm run bundle` and `npm test`. The browser replays in `qa/replay.js` and `qa/motion-replay.js` exercise impact geometry, a ten-ball warm-up, target positions on both sides, missed samples and injected display delays. They use synthetic input. During local testing, `window.__tennis.timing.report()` gives rolling p50 and p95 values in milliseconds for the camera, network and frame scheduling. These are software estimates. Wall latency and physical contact require an external reference. Third-party components include Three.js, an adapted Mixamo model from the existing project and MediaPipe. See [audio credits](audio/CREDITS.txt) for the tennis recordings.
+The editable scene and game logic live in `src/tennis.html`. The bundler includes timing and display helpers from `src/playback.mjs`, the optional swing controller in `src/swing.mjs` and local recording and export in `src/attempts.mjs`. Serve `vision-worker.js` from the same origin for off-thread inference. If a WebView cannot initialise the worker, the game uses the inline pipeline. The physics, camera and tracking modules live at the root. Use `npm install`, `npm run bundle` and `npm test`. The browser replays in `qa/replay.js`, `qa/motion-replay.js` and `qa/gesture-replay.js` exercise impact geometry, a ten-ball warm-up, target positions on both sides, missed samples and injected display delays. They use synthetic input. During local testing, `window.__tennis.timing.report()` gives rolling p50 and p95 values in milliseconds for the camera, network and frame scheduling. These are software estimates. Wall latency and physical contact require an external reference. Third-party components include Three.js, an adapted Mixamo model from the existing project and MediaPipe. See [audio credits](audio/CREDITS.txt) for the tennis recordings.
 
 ## Android
 
@@ -34,3 +37,7 @@ The Android app ID is `com.rafiamar.hometennis.motion`. Its activity stays in `c
 For a local build, set ANDROID_HOME to an Android SDK with platform 35 and build tools 35.0.0. With JDK 17 and Python 3 installed, run `bash makeapk.sh` on Linux. The result is in `build/HomeTennis.apk`. Local builds generate a separate signing identity in `.signing/` and cannot update a package signed by a different key. Never publish signing credentials.
 
 With Python Playwright installed and CHROMIUM set to your executable, `python3 check_apk.py cpu gpu` runs the browser checks against the signed release using simulated input. Physical-device tracking and TV latency need separate testing.
+
+The emulator workflow first installs the signed public APK and checks its camera permission flow. Then `qa/mail-smoke.sh` builds two isolated test applications. A disposable WebView records the emulated camera through the journal module. A test mail handler with no network permission opens the granted video and JSON from another UID. Neither test app is part of the release. No mail is sent.
+
+The optional build variable `TENNIS_RECIPIENT_FILE` points to a one-line private address outside the repository. Such an APK contains the address as a readable asset. Keep it private. Public builds omit this variable and must not include `assets/recipient.txt`.

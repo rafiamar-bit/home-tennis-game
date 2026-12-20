@@ -105,7 +105,29 @@ body.rally.focus #strike{width:clamp(20px,3.9vh,46px);border-width:1.5px;box-sha
 body.rally.focus #strike:after{border-width:1.5px}
 body.rally.focus #landing{border-width:1.5px;opacity:.62}
 #score bdi{color:var(--lime)}
+#bAssist[aria-pressed="true"]{color:#e4ff91}
+body.rally.focus #score.signal{opacity:1;background:var(--lime);color:#062622}
+body.rally.focus #score.aim{opacity:1;color:#f2ffd9}
 @media(max-height:550px){body.rally.focus #top>*{font-size:12px;padding:5px 9px}body.rally.focus #camwrap:not([hidden]){min-width:0;width:20vw}body.rally.focus #camstatus{padding-top:2px}}
+#recNotice{display:block;color:#d1e2eb;font-size:13px;line-height:1.4;margin-top:6px}
+#recLamp{position:fixed;z-index:6;right:2%;top:76px;font-size:13px;min-height:30px;padding:5px 12px;color:#ffd7d4;background:#451c2eec;border:1px solid #fe8a9080}
+body:not(.focus) #recLamp{display:none}
+#history{width:min(760px,96vw);top:50%;left:50%;transform:translate(-50%,-50%);max-height:95dvh;overflow:auto;z-index:12;box-shadow:0 0 0 150vmax #000a}
+#history h2{margin:0;font-size:23px}
+.archiveHead,.archiveCols{display:flex;gap:12px;justify-content:space-between;align-items:center}
+.archiveCols{align-items:flex-start;margin:10px 0}
+.archiveCols>div:first-child{flex:1;min-width:0}
+#attemptList{width:41%;max-height:34dvh;overflow:auto;display:grid;gap:5px}
+#attemptList button{font-size:14px;text-align:right;min-height:32px;padding:7px 10px}
+#attemptList button:focus{color:var(--lime);border-color:var(--lime)}
+#history select,#history input{width:100%;margin-top:6px}
+#history video{width:100%;max-height:32dvh;background:#000;border-radius:12px}
+#clipInfo,#mailPart,#mailStatus{font-size:14px;line-height:1.5;color:#d6e9f5}
+#downloads{display:flex;flex-wrap:wrap;gap:8px;direction:ltr}
+#downloads a{color:var(--lime)}
+#eraseAttempts{color:#ffbcb6}
+@media(max-height:550px){#recLamp{top:50px;font-size:11px;padding:4px 7px}#history{padding:10px 14px}#history h2{font-size:18px}#recipientBox{display:flex;gap:10px;align-items:center}#recipientBox input{flex:1}}
+@media(max-width:515px){.archiveCols{display:block}#attemptList{width:100%;max-height:22dvh;margin-top:9px}#history{padding:14px}}
 </style>
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
@@ -125,10 +147,12 @@ body.rally.focus #landing{border-width:1.5px;opacity:.62}
 </header>
 <div id="strike" hidden></div><div id="landing" hidden></div><button id="hear" hidden>הפעל צליל</button><div id="cue" role="status"></div><div id="banner"></div>
 <section id="controls" class="panel">
-  <div class="overline" dir="ltr"><i></i> HOME TENNIS &nbsp; / &nbsp; 2.5.0</div>
+  <div class="overline" dir="ltr"><i></i> HOME TENNIS &nbsp; / &nbsp; 2.5.1</div>
   <h1>עולים למגרש</h1>
-  <p id="intro">מתחילים בעשרה כדורים נוחים. המצלמה מזהה את העמידה ואת יד המחבט באופן אוטומטי.</p>
-  <button id="quick" class="primary">התחל אימון עם מצלמה <span>←</span></button>
+  <p id="intro">כשהסימון הופך לירוק, הנף את המחבט קדימה. בעשרת כדורי החימום המשחק מתאים את התזמון לתנועה שלך.</p>
+  <button id="quick" class="primary">התחל אימון עם מצלמה והקלטה</button>
+  <small id="recNotice">הסרטונים נשמרים במכשיר ללא קול. השליחה במייל באישורך.</small>
+  <div id="recControls" class="row"><button id="plain">אימון ללא הקלטה</button><button id="archive">ניסיונות ומייל</button></div>
   <button id="demo" style="width:100%;margin-top:8px">צפייה בהדגמה ללא מצלמה ▷</button><div class="row"><button id="bTrain">אימון</button><button id="bMatch">משחק מול יריב</button></div>
   <div class="row">
     <select id="sTrainPat" aria-label="סוג האימון">
@@ -148,11 +172,25 @@ body.rally.focus #landing{border-width:1.5px;opacity:.62}
       <option value="auto">יד אוטומטית</option><option value="R">יד ימין</option><option value="L">יד שמאל</option>
     </select>
   </div>
+  <div class="row"><button id="recordSwitch" aria-pressed="false">הפעלת הקלטה</button><button id="bAssist" aria-pressed="true">סיוע בחבטה · פעיל</button></div>
   <div class="row"><button id="bCam">הפעל מצלמה</button><button id="bPhone">חיבור טלפון</button></div>
   <div class="row"><button id="bView">מבט מהעיניים</button><button id="bFull">מסך מלא</button><button id="mute">צליל פעיל</button></div>
   <button id="resume">חזרה למגרש</button>
   <small id="hint">בלי מצלמה אפשר לשחק בעכבר ובחיצים.</small>
   <button id="phoneMode">השתמש במכשיר הזה כמצלמת טלפון</button>
+</section>
+<button id="recLamp" hidden aria-label="פתיחת ניסיונות ומייל">מקליט</button>
+<section id="history" role="dialog" aria-modal="true" aria-labelledby="historyTitle" class="panel" hidden>
+  <div class="archiveHead"><h2 id="historyTitle">ניסיונות חבטה</h2><button id="closeHistory">סגירה</button></div>
+  <select id="sessions" aria-label="בחירת אימון"></select>
+  <div class="archiveCols">
+    <div><video id="clip" controls playsinline muted hidden></video><div id="clipInfo"></div></div>
+    <div id="attemptList"></div>
+  </div>
+  <div id="recipientBox"><label for="recipient">כתובת המייל שלי</label>
+    <input id="recipient" dir="ltr" type="email" autocomplete="email" maxlength="254" placeholder="name@example.com"></div>
+  <div class="row"><button class="primary" id="sendAttempts">הכנת מייל</button><button id="nextPart" hidden>החלק הבא</button><button id="eraseAttempts">מחיקת אימון</button></div>
+  <div id="mailPart"></div><div id="mailStatus" role="status"></div><div id="downloads"></div>
 </section>
 <section id="feedback" class="panel" hidden>
   <div id="hitMap"><canvas width="156" height="186" id="impactMap" aria-label="מיקום המגע המשוער"></canvas></div>
@@ -184,6 +222,8 @@ body.rally.focus #landing{border-width:1.5px;opacity:.62}
 
 <script type="module">
 import * as THREE from 'three';
+import {Attempts,archiveUI} from './src/attempts.mjs';
+import {StrokeWindow,assistedFace,passPlane} from './src/swing.mjs';
 import {Timing,Reach,crossing,presentPose,support,advance} from './src/playback.mjs';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
@@ -1200,6 +1240,7 @@ function solveShot(from,target,speed,spinRad) {
    ========================================================= */
 const video = document.getElementById('cam');
 const camCanvas = document.getElementById('camview'), cctx = camCanvas.getContext('2d');
+const attempts=new Attempts();
 const tracker={on:false,visible:false,pose:null,handLm:null,lastVT:-1,lastSeen:0,seq:0,epoch:0,
   lastSwing:-Infinity,ready:false,busy:false,handScore:0,lastFrame:0,jobSeq:0};
 const input={px:0,pz:PLAYER_BASE_Z,mouse:{x:0,y:0},keys:{}};
@@ -1208,6 +1249,7 @@ const remote={peer:null,conn:null,connected:false,epoch:null,code:null,
 };
 const lens=byId('lens');
 function resetTracking(){
+  attempts.end('paused',game.rally,clock);
   tracker.visible=false;tracker.ready=false;tracker.lastSeen=0;tracker.lastVT=-1;tracker.lastFrame=0;
   practice.L.length=practice.R.length=0;tracker.oldL=null;
   tracker.rimHold=null;tracker.fitStart=null;tracker.lastMeasure=null;tracker.readyAt=0;tracker.epoch++;tracker.lastSwing=-Infinity;tracker.handScore=0;
@@ -1442,7 +1484,7 @@ function tryBackground(ticket){
         tracker.inferenceMs=data.cost;tracker.deliveryMs=elapsed;
         // Slow vision can still initialise a stance and display the preview.
         // Late frames are never used for retrospective scoring.
-        if(elapsed>320&&incoming()){timing.losses++;game.rally.uncertain=true;return;}
+        if(elapsed>320&&incoming()){attempts.sample(performance.now(),{age:elapsed},null);timing.losses++;game.rally.uncertain=true;return;}
         const m=data.body.landmarks?.length?measure(data.body,job.dt,job.start,data.frame,data.hands):{visible:false};
         if(job.epoch===tracker.epoch)completeFrame(m,job.dt,job.start,job.age,data.frame);
       }catch(e){console.warn('Frame unavailable',e);fail();}
@@ -1605,20 +1647,34 @@ function completeFrame(m,dt,start,age,source){
   if(ROLE==='camera'){if(!(remote.conn?.dataChannel?.bufferedAmount>16384))remote.send(m);}else processMeasure(m,sent);
   drawCam(m,true,source);if(ROLE==='camera')sendSmall(sent);
 }
+const assist=()=>byId('bAssist').getAttribute('aria-pressed')==='true'&&!game.demo;
+function guided(){return assist()&&game.cameraExpected;}
+function configureAssist(enable){
+  byId('bAssist').setAttribute('aria-pressed',String(enable));
+  byId('bAssist').textContent=enable?'סיוע בחבטה · פעיל':'סיוע בחבטה · כבוי';
+  if(game.rally.stroke)game.rally.stroke.clear();
+}
+byId('bAssist').onclick=()=>configureAssist(!assist());
 function processMeasure(m,now){
   if(!motion.valid(m)){
+    attempts.sample(now,m,null);
+    if(incoming()&&now-tracker.lastSeen>115)game.rally.stroke?.clear();
     tracker.stillSince=0;
     if(incoming()&&game.cameraExpected&&Math.abs(input.pz-ball.p.z)<3.7&&now-tracker.lastSeen>100)game.rally.uncertain=true;
     if(now-tracker.lastSeen>155){profile.gap();tracker.visible=false;}
     return;
   }
-  const stamp=clock.stamp(m,now);if(stamp===null)return;
+  const stamp=clock.stamp(m,now);
+  if(stamp===null){attempts.sample(now,m,null);return;}
   const prior=profile.last,established=profile.ready;
-  if(tracker.lastSeen&&now-tracker.lastSeen>(profile.ready?200:1550))profile.gap();
+  if(tracker.lastSeen&&now-tracker.lastSeen>(profile.ready?(guided()?280:200):1550)){
+    profile.gap();game.rally.stroke?.clear();
+  }
   if(profile.last?.hand&&profile.last.hand!==m.hand)profile.gap();
   if(byId('sHand').value==='auto')dominant=m.hand;
   tracker.lastSeen=now;tracker.visible=true;tracker.lastMeasure=m;
   const pair=profile.read(m,stamp,game.phase==='point'||game.mode==='idle');
+  attempts.sample(now,m,pair?.current,stamp);
   timing.pose(stamp+clock.screen,m.age??clock.camera,clock.network);
   if(established&&game.cameraExpected&&incoming()&&Math.abs(input.pz-ball.p.z)<3.7&&
      (!pair||(prior&&(!pair.previous||stamp-prior.t>110)))){
@@ -1627,9 +1683,11 @@ function processMeasure(m,now){
   if(!pair||!pair.previous||profile.armSpeed>1.65)tracker.stillSince=0;
   else if(!tracker.stillSince)tracker.stillSince=now;
   tracker.ready=profile.ready;
-  if(!pair)return;
+  if(!pair){game.rally.stroke?.clear();return;}
   input.px=profile.x;input.pz=profile.z;
-  receivePose(pair.previous,pair.current,now);
+  if(incoming()&&guided())game.rally.stroke?.push(pair.current,profile.x,profile.hipHeight);
+  if(pair.previous)receivePose(pair.previous,pair.current,now);
+  else if(incoming()&&guided())tryStroke(pair.current.t);
 }
 const liveTrack=()=>!!((tracker.on||remote.connected)&&tracker.visible&&profile.ready&&profile.last);
 // בוחר את היד הקרובה לפרק כף היד הדומיננטי בשלד הגוף
@@ -1984,6 +2042,7 @@ function lessonJudge(){
 }
 function recordBall(t){
   if(t<=flight.at(-1)?.t)return;
+  attempts.ball(t,ball.p,ball.v);
   flight.push({t,p:ball.p.clone(),v:ball.v.clone(),w:ball.w.clone()});
   while(flight.length>2 && t-flight[0].t>760)flight.shift();
 }
@@ -2030,7 +2089,24 @@ function receivePose(prev,cur,now){
     if(speed>r.peak.speed)r.peak={speed,error:offset*1000,t:cur.t,lane:cur.f.center.x-input.px,height:cur.f.center.y};
   }
 
-  checkStroke(prev,cur);
+  if(!checkStroke(prev,cur)&&guided())tryStroke(cur.t);
+}
+function tryStroke(time){
+  const r=game.rally,w=r.stroke;
+  if(!w||!guided()||!incoming()||r.pending||r.net)return false;
+  if(!w.meet){
+    const t=passPlane(flight,input.pz-contactReach());
+    if(t==null)return false;
+    w.meet=frameAt(t);
+  }
+  const at=w.meet;
+  if(!at||time<at.t+42||time>at.t+330)return false;
+  const swing=w.candidate(at,game.mode==='training');
+  if(!swing)return false;
+  const {hit,velocity}=assistedFace(swing,at,physics,motion,BALL.R);
+  const ok=commitContact(at,hit,velocity,'assist',at.t);
+  if(ok){r.shot.swingOffset=swing.error;timing.assisted++;}
+  return ok;
 }
 function checkStroke(prev,cur){
   const dt=(cur.t-prev.t)/1000;
@@ -2052,6 +2128,14 @@ function checkStroke(prev,cur){
       const linear=cur.f.center.clone().sub(prev.f.center).divideScalar(dt);
       // The surface at the tip travels faster than the centre during rotation.
       vAt.sub(linear).add(cur.velocity).clampLength(0,42);
+      // On a phone, a wrist moving across the picture often has almost no
+      // measured depth. Keep the exact impact patch, even with power assistance.
+      const swing=guided()&&game.rally.stroke?.lastSwing;
+      if(swing&&Math.abs(swing.t-t)<180&&-vAt.z<5.6&&swing.speed>.95&&
+         Math.abs(hit.face.center.x-input.px)<1.48&&Math.abs(hit.face.n.z)>.6&&!hit.wood){
+        const power=assistedFace(swing,state,physics,motion,BALL.R).velocity;
+        if(commitContact(state,hit,power,'assist',t)){timing.assisted++;return true;}
+      }
       if(commitContact(state,hit,vAt,cur.rim?'rim':'pose',t))return true;
     }
     left=right;first=last;
@@ -2079,7 +2163,8 @@ function commitContact(state,hit,velocity,method,t){
     ballKmh:ball.v.length()*3.6,rpm:ball.w.length()*30/Math.PI,top:spin,side:ball.w.y*30/Math.PI,
     judged:false,time:t};
   r.shot=shot;
-  if(method!=='mouse'&&!r.uncertain&&out.zone!=='frame')
+  attempts.event('contact',hit.p);
+  if(method!=='mouse'&&method!=='assist'&&!r.uncertain&&out.zone!=='frame')
     reach.add(hit.p.x>=input.px?'R':'L',input.pz-hit.p.z);
   trailPts.length=flight.length=0;
   const s=game.stats;s.hits++;s.speedSum+=shot.ballKmh;s.tiltAbs+=Math.abs(shot.tiltDeg);s.timingAbs+=Math.abs(shot.timingMs);
@@ -2100,25 +2185,39 @@ let mousePress=null,mouseFrame=null,lastImpact=null;
 function mouseFace(){
   return {el:-.07-input.mouse.y*.25,yaw:input.mouse.x*.24};
 }
-function mouseSwing(duration=0,dx=0,dy=0){
-  if(game.cameraExpected||game.paused||!incoming())return;
-  const dir=ball.p.x>=input.px?1:-1;
-  if(!game.demo||me.anim.swing<0)startSwing(me,dir>0?'fh':'bh',.5,null);
+function mouseSwing(duration=0,dx=0,dy=0,queued=false){
+  if(game.cameraExpected||!incoming())return;
+  const r=game.rally,plane=input.pz-.64;
+  r.press=null;
+  let state=ball;
+  if(assist()&&!queued&&ball.v.z>0&&!r.net){
+    const until=predictMeet()?.time-game.time;
+    if(ball.p.z<plane-.15&&until>0&&until<=.36){
+      // Hold one intentional press until the ball arrives. Never auto-swing.
+      r.press={args:[duration,dx,dy],until:game.time+.42};
+      startSwing(me,ball.p.x>=input.px?'fh':'bh',.5,null);
+      return;
+    }
+    const t=passPlane(flight,plane);
+    if(t!=null&&flight.at(-1).t-t<=160)state=frameAt(t)??ball;
+  }
+  const dir=state.p.x>=input.px?1:-1;
+  if(!queued&&(!game.demo||me.anim.swing<0))startSwing(me,dir>0?'fh':'bh',.5,null);
   const speed=clamp(13+duration*.016,12,28);
   const velocity=new THREE.Vector3(clamp(dx*24,-10,10),clamp(5.1-dy*24,-9,18),-speed);
   sfx('whoosh',null,speed/15);
   const {el,yaw}=mouseFace();
   const shaft=new THREE.Vector3(dir,.18,0);
-  const center=new THREE.Vector3(input.px+dir*clamp(Math.abs(ball.p.x-input.px),.31,1.14),
-    clamp(ball.p.y,.59,1.48),input.pz-.64);
+  const center=new THREE.Vector3(input.px+dir*clamp(Math.abs(state.p.x-input.px),.31,1.14),
+    clamp(state.p.y,.59,1.48),plane);
   const f=physics.frame(center,shaft,motion.direction(el,yaw));
   // A drag deliberately moves the contact patch. No aiming of the return.
   center.addScaledVector(f.width,-clamp(dy,-.28,.28)).addScaledVector(f.axis,clamp(dx,-.26,.26));
   const start=physics.frame(center.clone().addScaledVector(velocity,-.037),shaft,f.n);
   const end=physics.frame(center.clone().addScaledVector(velocity,.037),shaft,f.n);
-  const hit=physics.sweep(ball.p.clone().addScaledVector(ball.v,-.037),ball.p.clone().addScaledVector(ball.v,.037),start,end);
+  const hit=physics.sweep(state.p.clone().addScaledVector(state.v,-.037),state.p.clone().addScaledVector(state.v,.037),start,end);
   mouseFrame={start,end,t:game.time};
-  if(!commitContact(ball,hit,velocity,'mouse',performance.now())){
+  if(!commitContact(state,hit,velocity,'mouse',state.t??performance.now())){
     game.rally.nearest={delta:ball.p.clone().sub(center),ms:(ball.p.z-center.z)*1000/Math.max(1,ball.v.z)};
     showMiss();game.rally.attempted=true;
   }
@@ -2178,6 +2277,7 @@ function banner(t, cls = '') { const b = document.getElementById('banner'); b.te
 
 function repeatFeed(){
   if(game.phase!=='live'||game.rally.lastHitter!=='opp')return;
+  attempts.end('lost',game.rally,clock);
   timing.redos++;game.stats.feeds=Math.max(0,game.stats.feeds-1);
   game.feedSide*=-1;game.phase='point';game.pointAt=game.time;game.timer=1.15;
   game.rally.pending=null;game.rally.observed=true;
@@ -2211,10 +2311,12 @@ function endPoint(loser, reason) {
   // משוב לחבטה האחרונה שלך
   const sh = game.rally.shot;
   if (sh && !sh.judged && game.rally.lastHitter === 'me') { sh.judged = true; sh.result = reason === 'net' ? 'net' : reason === 'out' ? sh.outKind || 'long' : 'in'; showFeedback(sh); }
+  attempts.end(reason,game.rally,clock);
   if(game.warmup?.active)finishWarmupBall();else lessonJudge();
   updateScore();
 }
 function onBallEvent(e, p,fall) {
+  attempts.event(e,p);
   if (e === 'bounce'&&game.phase==='live') sfx('bounce', p, Math.min((fall||Math.abs(ball.v.y)) / 7, 1.4));
   if (game.phase !== 'live') return;
   const r = game.rally;
@@ -2293,13 +2395,18 @@ function oppHit(fromP, isFeed) {
   if (!sol) return false;
   if(game.mode==='training'){game.stats.feeds++;updateScore();}
   flight.length=0; trailPts.length=0;
+  attempts.end('returned',game.rally,clock);
   forecast=null;pendingPairs.length=0;lastImpact=null;
   const side=target.x>=input.px?'R':'L';
-  Object.assign(game.rally,{side,reach:reach.get(side),sync:null,uncertain:false});
+  Object.assign(game.rally,{side,reach:reach.get(side),sync:null,uncertain:false,
+    stroke:game.cameraExpected?new StrokeWindow():null,press:null});
   delete game.rally.peak;delete game.rally.pending;game.rally.learned=false;game.rally.observed=false; game.rally.attempted=false; game.rally.nearest=null; game.rally.shot=null;
   game.rally.hasContact=false;
   ball.p.copy(fromP); ball.v.copy(sol.v); ball.w.copy(sol.w); ball.active = true;
   Object.assign(game.rally, { lastHitter: 'opp', bounces: 0, net: false });
+  if(game.cameraExpected&&!game.demo)attempts.begin({mode:game.mode,hand:ui.hand(),side,
+    position:[input.px,input.pz],assist:guided(),warmup:!!game.warmup?.active,screenMs:clock.screen,
+    source:remote.connected?'paired':'local',view:game.view},tracker.on?video.srcObject:null);
   sfx('oppHit', fromP);
   me.anim.bounce = 1; // ספליט סטפ
   return true;
@@ -2382,7 +2489,7 @@ function showFeedback(s){
   byId('feedback').hidden=false;game.feedbackUntil=game.time+2.65;
   byId('hitMap').hidden=false;drawImpact(s);
   const label={in:'בפנים',net:'רשת',long:'ארוך מדי',wide:'מחוץ לקו',short:'קצר מדי'}[s.result]||'במעוף';
-  const source={rim:'מסגרת זוהתה',pose:'אומדן לפי היד',mouse:'עכבר'}[s.method];
+  const source={assist:'סיוע בחבטה',rim:'מסגרת זוהתה',pose:'אומדן לפי היד',mouse:'עכבר'}[s.method];
   const spin=Math.abs(s.side)>Math.abs(s.top)?'סיבוב צד':s.top>75?'טופספין':s.top< -75?'סלייס':'שטוח';
   fbBody.innerHTML=`<b class="${s.result==='in'?'good':s.judged?'bad':'mid'}">${names[s.zone]} · ${label}</b> &nbsp; ${source}<br>
     ${Math.round(s.ballKmh)} קמ״ש · ${spin} · כ־${Math.round(s.rpm)} סל״ד · <bdi>${s.tiltDeg.toFixed(1)}°</bdi>`;
@@ -2401,13 +2508,27 @@ function showMiss(){
   byId('hitMap').hidden=true;
   fbBody.textContent='ללא מגע';
   if(game.rally.uncertain){fbTip.textContent='חסרות דגימות תנועה ליד הכדור';return;}
+  if(guided()&&game.rally.stroke&&!game.rally.stroke.lastSwing){
+    fbTip.textContent='לא זוהתה תנופה. כשהסימון ירוק, הנף קדימה ולרוחב הגוף';return;
+  }
   if(!m){fbTip.textContent='הכדור עבר בלי לפגוש את המחבט';return;}
   const d=m.delta;
   fbTip.textContent=Math.abs(d.x)>.16&&Math.abs(d.x)>Math.abs(d.y)?(d.x>0?'הכדור עבר מימין למחבט':'הכדור עבר משמאל למחבט'):
     Math.abs(d.y)>.16?(d.y>0?'הכדור עבר מעל המחבט':'הכדור עבר מתחת למחבט'):
     Math.abs(m.ms)>35?(m.ms>0?'התנופה הגיעה מאוחר':'התנופה הגיעה מוקדם'):'הכדור חלף לצד המסגרת';
 }
-function updateScore() { document.getElementById('score').innerHTML = scoreText(); }
+let prompt='';
+function updateScore() {
+  const el=byId('score');
+  prompt='';el.classList.remove('aim','signal');el.innerHTML=scoreText();
+}
+function swingPrompt(next,go=false){
+  if(prompt===next)return;
+  if(!next){updateScore();return;}
+  prompt=next;
+  const el=byId('score');
+  el.textContent=next;el.classList.toggle('signal',go);el.classList.toggle('aim',!go);
+}
 function updateStats() {
   const el = document.getElementById('stats'); const s = game.stats;
   if (game.mode !== 'training' || !s.hits) { el.style.display = 'none'; return; }
@@ -2512,15 +2633,16 @@ function scoreCall() {
    ========================================================= */
 function setMenu(open){
   if(game.mode==='idle')return;
+  if(open){attempts.end('paused',game.rally,clock);game.rally.press=null;}
   document.body.classList.toggle('focus',!open);game.paused=open;
   byId('focusMode').textContent=open?'חזרה למשחק':'☰  תפריט';
   byId('resume').textContent=game.cameraExpected&&!tracker.on&&!remote.connected?'המשך בלי מצלמה':'חזרה למגרש';
   byId('controls').querySelector('h1').textContent='הפסקה';
   byId('intro').textContent='הגדרות המגרש';
-  byId('quick').hidden=!!tracker.on||remote.connected;
+  byId('recNotice').hidden=byId('plain').hidden=byId('quick').hidden=!!tracker.on||remote.connected;
   if(!open){
     if(game.cameraExpected&&!tracker.on&&!remote.connected)game.cameraExpected=false;
-    profile.gap();clock.lastTime=-Infinity;pendingPairs.length=0;tracker.stillSince=0;
+    profile.gap();game.rally.stroke?.clear();clock.lastTime=-Infinity;pendingPairs.length=0;tracker.stillSince=0;
     me.plants=null;
     // Do not interpolate a racket path across a pause.
     if(flight.length){
@@ -2534,6 +2656,7 @@ byId('focusMode').onclick=()=>setMenu(!game.paused);
 byId('resume').onclick=()=>setMenu(false);
 byId('demo').onclick=()=>{if(remote.connected)disconnect();if(tracker.on)stopCamera();play('training');game.demo=true;byId('hear').hidden=game.muted||actx?.state==='running';};
 function play(mode){
+  attempts.end('paused',game.rally,clock);attempts.nextSession();
   if(!remote.connected&&!tracker.on){input.pz=smoothP.z=PLAYER_BASE_Z;input.px=smoothP.x=0;}
   game.demo=false;mouseFrame=null;forecast=null;lastImpact=null;byId('hear').hidden=true;
   if(!game.chosenView)selectView((tracker.on||remote.connected)?'fp':'tp');
@@ -2556,16 +2679,21 @@ function play(mode){
   updateScore();updateStats();
 }
 byId('sTrainPat').addEventListener('change',()=>{game.warmup=null;if(lessonMode())lessonStart(lessonStore.get());else game.lesson=null;updateScore();});
-byId('quick').onclick=async()=>{
+archiveUI(attempts,()=>{if(game.mode!=='idle')setMenu(true);});
+byId('recordSwitch').onclick=()=>attempts.enable(!attempts.enabled);
+byId('quick').onclick=()=>quickTraining(true);
+byId('plain').onclick=()=>quickTraining(false);
+async function quickTraining(record){
   if(tracker.busy)return;
   if(!tracker.on&&!remote.connected){
-    byId('quick').disabled=true;byId('quick').textContent='מכין את המגרש…';
+    byId('plain').disabled=byId('quick').disabled=true;byId('quick').textContent='מכין את המגרש…';
     const ok=await startCamera();
-    byId('quick').disabled=false;byId('quick').textContent='התחל אימון עם מצלמה ←';
+    byId('plain').disabled=byId('quick').disabled=false;byId('quick').textContent='התחל אימון עם מצלמה והקלטה';
     if(!ok)return;
   }
+  attempts.enable(record);
   play('training');
-};
+}
 byId('bCam').onclick=async()=>{
   if(tracker.busy)return;
   game.demo=false;
@@ -2679,6 +2807,7 @@ function drawGuidance(waiting){
     if(Math.abs(v.x)>.97||Math.abs(v.y)>.97||v.z>1||v.z<0)return;
     el.style.left=(v.x+1)*50+'%';el.style.top=(1-v.y)*50+'%';el.hidden=false;
   };
+  if(prompt&&(waiting||!incoming()||!guided()||!predictMeet()))swingPrompt('');
   if(waiting&&!game.paused)cue=blockedReason();
   else if(!waiting&&incoming()){
     const meet=predictMeet();
@@ -2687,6 +2816,11 @@ function drawGuidance(waiting){
       const side=meet.p.x-input.px;
       const right=side>0;
       if(game.cameraExpected){
+        // The cue occupies the scoreboard, never the ball's path.
+        if(guided()){
+          const go=until<=.295;
+          swingPrompt(go?'להניף עכשיו':until<1.15?(right?'להתכונן מימין':'להתכונן משמאל'):'',go);
+        }
         // One peripheral depth cue. Keep the last frames free of targets.
         const strength=game.warmup?.active?clamp(1-game.warmup.hits/8,.18,1):game.mode==='training'?.32:0;
         if(strength&&until>.088&&until<1.14){
@@ -2761,7 +2895,13 @@ function loop(now) {
       const r=game.rally;
       if(!r.pending)stepBall(ball,DT,onBallEvent);
       if(r.pending&&game.time>=r.pending){delete r.pending;endPoint('me','double');}
-      if(incoming()&&!r.pending)recordBall(now-acc*1000);
+      if(incoming()&&!r.pending){
+        recordBall(now-acc*1000);
+        if(r.press){
+          if(game.time>r.press.until||!assist()||game.cameraExpected)r.press=null;
+          else if(ball.p.z>=input.pz-.66)mouseSwing(...r.press.args,true);
+        }
+      }else if(r.lastHitter==='me'&&game.phase==='live')attempts.ball(now-acc*1000,ball.p,ball.v);
     }
     // היריב: חבטה בזמן המתוכנן
     const pl = oppState.plan;
@@ -3041,8 +3181,8 @@ updateScore();
 requestAnimationFrame(loop);
 
 // חשיפה לבדיקות אוטומטיות
-window.__tennis = {endPoint,repeatFeed,beginWarmup,trackFrame,sight,ballMesh,arm,ghost,timing,output,reach,rememberTiming,contactReach,LESSONS,lessonStart,ball,game,solveShot,predictLanding,stepBall,input,oppState,THREE,planOpp,processMeasure,remote,tracker,
-  camera,me,realBodies,wp,predictMeet,drawCam,sounds,use3D,profile,clock,physics,motion,flight,checkStroke,receivePose,oppHit,startFeed,mouseSwing,cam,liveTrack,
+window.__tennis = {attempts,endPoint,repeatFeed,beginWarmup,trackFrame,sight,ballMesh,arm,ghost,timing,output,reach,rememberTiming,contactReach,LESSONS,lessonStart,ball,game,solveShot,predictLanding,stepBall,input,oppState,THREE,planOpp,processMeasure,remote,tracker,
+  camera,me,realBodies,wp,predictMeet,drawCam,sounds,use3D,profile,clock,physics,motion,flight,checkStroke,receivePose,configureAssist,tryStroke,oppHit,startFeed,mouseSwing,cam,liveTrack,
   onBallEvent,commitContact,frameAt,recordBall,play,resetTracking,audioInit,sfx,pair: startDisplayLink};
 window.__opp=opp;
 if(APK){
