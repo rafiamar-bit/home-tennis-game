@@ -118,7 +118,7 @@ body:not(.camrole) #camview{max-height:34dvh;object-fit:contain;background:#0512
   <button id="demo" style="width:100%;margin-top:8px">צפייה בהדגמה ללא מצלמה ▷</button><div class="row"><button id="bTrain">אימון</button><button id="bMatch">משחק מול יריב</button></div>
   <div class="row">
     <select id="sTrainPat" aria-label="סוג האימון">
-      <option value="coach">אימון מדורג</option><option value="mix">מעורב</option>
+      <option value="lesson">מאמן אישי: שיעורים</option><option value="coach">אימון מדורג</option><option value="mix">מעורב</option>
       <option value="fh">פורהנד</option><option value="bh">בקהנד</option><option value="run">ריצה לצדדים</option>
     </select>
     <select id="sLevel" aria-label="רמת היריב">
@@ -1603,7 +1603,75 @@ function nextFeed(sign,stage){
   const heightError=median('height')-[1.18,1.09,1.01,.93][stage];
   return {lane:lane+(preferred-lane)*learn,depth:depth+clamp(heightError*3.1*learn,-1.15,.88)};
 }
-const coach=()=>game.mode==='training' && byId('sTrainPat').value==='coach';
+const lessonMode=()=>game.mode==='training' && byId('sTrainPat').value==='lesson';
+const coach=()=>game.mode==='training' && (byId('sTrainPat').value==='coach'||byId('sTrainPat').value==='lesson');
+/* Personal coach: a ladder of lessons. Each lesson has one goal, a feed that suits it, a pass
+   mark, and a correction after every ball, written and spoken. Progress is kept on the device. */
+const LESSONS=[
+  {name:'מגע נקי',goal:'פגע בכדור במרכז המיתרים. עיניים על הכדור עד המגע.',need:4,stage:0,side:'fh',
+    ok:s=>s.zone==='center',
+    tip:s=>s.zone==='frame'?'פגעת במסגרת. הסתכל על הכדור עד שהוא נוגע במיתרים':s.zone==='tip'?'המגע בקצה המחבט. עשה צעד קטן לכיוון הכדור':s.zone==='throat'?'המגע קרוב לידית. התרחק חצי צעד מהכדור':'המגע בצד המיתרים. החזק את המחבט יציב ואל תסובב את היד'},
+  {name:'אחיזה ופני מחבט',goal:'ברגע המגע פני המחבט ישרים, כמו קיר מול הרשת.',need:4,stage:0,side:'fh',
+    ok:s=>s.zone!=='frame'&&s.tiltDeg>-5&&s.tiltDeg<9,
+    tip:s=>s.tiltDeg>=9?'המחבט פתוח מדי ופונה לשמיים. סובב את כף היד מעט קדימה, כמו לחיצת יד עם הידית':s.tiltDeg<=-5?'המחבט סגור מדי ופונה לרצפה. הרפה מעט את האחיזה וישר את פרק היד':'פגעת במסגרת. החזק את הידית חזק יותר ברגע המגע'},
+  {name:'מעל הרשת ופנימה',goal:'הכנס ארבעה כדורים למגרש. תנועה מלמטה למעלה, וסיים מעל הכתף.',need:4,stage:1,side:'fh',
+    ok:s=>s.result==='in',
+    tip:s=>s.result==='net'||s.result==='short'?'הכדור נמוך מדי. התחל את התנופה מתחת לכדור וסיים גבוה מעל הכתף':s.result==='long'?'ארוך מדי. סגור מעט את פני המחבט, אל תוריד כוח':'הכדור יצא לצד. פגוש אותו מעט מוקדם יותר, לפני הגוף'},
+  {name:'טופספין',goal:'סובב את הכדור קדימה: מתחיל מתחת לכדור ומבריש אותו למעלה עם פרק היד.',need:4,stage:1,side:'fh',
+    ok:s=>s.result==='in'&&s.top>=300,
+    tip:s=>s.top<120?'כמעט בלי סיבוב. הורד את ראש המחבט מתחת לכדור לפני המגע':s.top<300?'יש סיבוב, צריך יותר. סובב את פרק היד מהר יותר כלפי מעלה, כמו מגב על שמשה':s.result==='long'?'סיבוב טוב, אבל ארוך. סגור מעט את פני המחבט':'סיבוב טוב. עכשיו הרם את הכדור גבוה יותר מעל הרשת'},
+  {name:'בקהנד',goal:'אותו דבר בצד השני: כתף קדמית לרשת, ומגע לפני הגוף.',need:4,stage:1,side:'bh',
+    ok:s=>s.result==='in'&&!s.fh,
+    tip:s=>s.fh?'זה היה פורהנד. הסתובב עם הכתף ותן לכדור להגיע לצד הבקהנד':s.result==='net'||s.result==='short'?'נמוך מדי. כופף ברכיים והרם את הכדור עם הרגליים':s.timingMs>35?'פגעת מאוחר. הכן את המחבט מוקדם, עוד לפני שהכדור קופץ':'ייצב את פרק היד. בבקהנד היד לא מתקפלת ברגע המגע'},
+  {name:'כיוון למטרה',goal:'פגע בעיגול המסומן במגרש של היריבה.',need:3,stage:2,side:'alt',
+    ok:s=>s.target,
+    tip:s=>s.result!=='in'?'קודם כל פנימה. חבטה רגועה, ואז מכוונים':s.missX>0?'ימינה מדי. פגוש את הכדור מוקדם יותר וכוון את פני המחבט שמאלה':s.missX<0?'שמאלה מדי. חכה לכדור עוד רגע וכוון את פני המחבט ימינה':s.missZ>0?'קצר מדי. המשך את התנופה קדימה אחרי המגע':'ארוך מדי. הוסף טופספין כדי שהכדור ירד'},
+  {name:'עומק ועוצמה',goal:'חבטה חזקה שנוחתת עמוק, ליד הקו האחורי.',need:3,stage:2,side:'alt',
+    ok:s=>s.result==='in'&&s.ballKmh>=75&&s.landZ<-6.4,
+    tip:s=>s.result!=='in'?'חזק מדי בלי שליטה. שמור על אותה תנופה והוסף טופספין':s.ballKmh<75?'צריך יותר מהירות. סובב את הגוף, הכוח בא מהירכיים ולא מהיד':'הכדור נחת קצר. כוון גבוה יותר מעל הרשת'},
+  {name:'ראלי מלא',goal:'חמישה כדורים פנימה, פורהנד ובקהנד לסירוגין, בקצב משחק.',need:5,stage:3,side:'alt',
+    ok:s=>s.result==='in',
+    tip:s=>s.result==='net'||s.result==='short'?'נמוך מדי. חזור לעמדת מוכן מהר ותתכונן מוקדם':s.result==='long'?'ארוך. בקצב גבוה סוגרים מעט את המחבט':'יצא לצד. זוז ברגליים אל הכדור במקום להושיט יד'}];
+const lessonStore={get(){try{return clamp(+localStorage.getItem('tennisLesson')||0,0,LESSONS.length-1);}catch{return 0;}},set(i){try{localStorage.setItem('tennisLesson',i);}catch{}}};
+function coachSay(text){
+  try{
+    if(!window.speechSynthesis||game.muted)return;
+    const voice=speechSynthesis.getVoices().find(v=>v.lang?.toLowerCase().startsWith('he'));
+    if(!voice)return; // no Hebrew voice on this device: the tip stays on screen
+    speechSynthesis.cancel();
+    const u=new SpeechSynthesisUtterance(text);u.voice=voice;u.lang=voice.lang;u.rate=1.02;speechSynthesis.speak(u);
+  }catch{}
+}
+function lessonStart(i,announce=true){
+  const L=LESSONS[i];
+  game.lesson={i,ok:0,tries:0,fails:0};game.stage=L.stage;if(!game.demo)lessonStore.set(i);
+  if(announce){banner(`שיעור ${i+1}: ${L.name}`,'good');bannerT=2.6;coachSay(`שיעור ${i+1}. ${L.name}. ${L.goal}`);}
+  updateScore();
+}
+function lessonJudge(){
+  const r=game.rally,st=game.lesson;
+  if(!lessonMode()||!st||r.lessonDone)return;
+  r.lessonDone=true;
+  const L=LESSONS[st.i],s=r.shot;
+  st.tries++;
+  if(!s){st.fails++;coachSay(fbTip.textContent);return;} // no contact: the miss text already says where the ball passed
+  const good=!!L.ok(s);
+  byId('feedback').hidden=false;game.feedbackUntil=game.time+3.4;
+  if(good){
+    st.ok++;st.fails=0;
+    if(st.ok>=L.need){
+      sfx('applause');
+      if(st.i<LESSONS.length-1){const n=st.i+1;fbTip.textContent=`מצוין. עברת את השיעור "${L.name}"`;lessonStart(n);return;}
+      fbTip.textContent='סיימת את כל השיעורים. עכשיו שחק משחק מול היריבה';banner('כל השיעורים הושלמו','good');bannerT=3;coachSay(fbTip.textContent);st.ok=0;
+    }else{fbTip.textContent=`יפה. ${st.ok} מתוך ${L.need}`;coachSay('יפה');}
+  }else{
+    st.fails++;
+    const tip=L.tip(s);fbTip.textContent=tip;coachSay(tip);
+  }
+  // After five misses in a row the coach slows the feed down until the next success.
+  game.stage=Math.max(0,L.stage-(st.fails>=5?1:0));
+  updateScore();
+}
 function recordBall(t){
   if(t<=flight.at(-1)?.t)return;
   flight.push({t,p:ball.p.clone(),v:ball.v.clone(),w:ball.w.clone()});
@@ -1752,6 +1820,7 @@ const TP = ['0', '15', '30', '40', 'AD'];
 function scoreText() {
   const s = game.score;
   if(game.mode==='idle')return 'טניס בבית';
+  if(lessonMode()&&game.lesson){const L=LESSONS[game.lesson.i];return `שיעור ${game.lesson.i+1}/${LESSONS.length} · ${L.name} · ${game.lesson.ok}/${L.need}<small>${L.goal}</small>`;}
   if(coach())return `שלב ${game.stage+1} · ${game.stats.inn} בפנים מתוך ${game.stats.feeds}<small>פגיעות במטרה ${game.targets} · רצף ${game.streak}</small>`;
   if (game.mode === 'training') return `אימון | ${game.stats.inn}/${game.stats.feeds} בפנים<small>חבטות שנשלחו: ${game.stats.feeds}</small>`;
   let a, b;
@@ -1773,7 +1842,7 @@ function endPoint(loser, reason) {
   if(loser==='me' && game.rally.lastHitter==='opp' && !game.rally.attempted) showMiss();
   game.phase = 'point'; game.timer = 1.8; game.pointAt=game.time;
   if (game.mode === 'match') oppState.react = { win: loser === 'me', at: game.time }; // the opponent reacts to the point
-  if(coach()){
+  if(coach()&&!lessonMode()){
     if(game.rally.shot?.result!=='in'){
       game.streak=0;
       if(++game.misses>=2){game.stage=Math.max(0,game.stage-1);game.misses=0;}
@@ -1791,6 +1860,7 @@ function endPoint(loser, reason) {
   // משוב לחבטה האחרונה שלך
   const sh = game.rally.shot;
   if (sh && !sh.judged && game.rally.lastHitter === 'me') { sh.judged = true; sh.result = reason === 'net' ? 'net' : reason === 'out' ? sh.outKind || 'long' : 'in'; showFeedback(sh); }
+  lessonJudge();
   updateScore();
 }
 function onBallEvent(e, p,fall) {
@@ -1817,7 +1887,8 @@ function onBallEvent(e, p,fall) {
     if (r.lastHitter === 'me' && r.shot && !r.shot.judged) { r.shot.judged = true; r.shot.result = 'in'; game.stats.inn++; showFeedback(r.shot);
       if(coach()){
         const dx=p.x-goal.position.x,dz=p.z-goal.position.z;
-        if(Math.abs(dx)<=1.7 && Math.abs(dz)<=1.8){game.targets++;banner('בול במטרה','good');}
+        r.shot.missX=dx;r.shot.missZ=dz;r.shot.landZ=p.z;
+        if(Math.abs(dx)<=1.7 && Math.abs(dz)<=1.8){game.targets++;r.shot.target=true;r.shot.missX=r.shot.missZ=0;banner('בול במטרה','good');}
         else if(r.shot.zone==='center')fbTip.textContent=Math.abs(dx)>1.7?(dx>0?'כוון יותר שמאלה':'כוון יותר ימינה'):(dz>0?'נסה חבטה עמוקה יותר':'קצר מעט את החבטה');
         updateScore();
       }
@@ -1842,7 +1913,8 @@ function oppHit(fromP, isFeed) {
     target = new THREE.Vector3(THREE.MathUtils.clamp(input.px + off, -3.6, 3.6), 0, 7.5 + Math.random() * 1.5);
     speed = 13 + lv.oppSpeed * .35; spin = 120;
     if(coach()){
-      const sign=game.stage===0?(ui.hand()==='R'?1:-1):Math.sign(side);
+      const hs=ui.hand()==='R'?1:-1,want=lessonMode()&&game.lesson?LESSONS[game.lesson.i].side:null;
+      const sign=want==='fh'?hs:want==='bh'?-hs:game.stage===0?hs:Math.sign(side);
       const fit=nextFeed(sign,game.stage),lane=fit.lane;
       const z=clamp(input.pz-.65,7,14.6);
       const depth=clamp(z-fit.depth,4.6,10.2);
@@ -2066,6 +2138,7 @@ function play(mode){
   game.demo=false;mouseFrame=null;forecast=null;byId('hear').hidden=true;
 
   game.stage=game.targets=game.streak=game.misses=0;
+  game.lesson=null;
   game.feedbackUntil=0;byId('feedback').hidden=true;
   byId('banner').textContent='';bannerT=0;
   ball.active=false;opp.anim.onContact=null;oppState.plan=null;
@@ -2075,8 +2148,10 @@ function play(mode){
   game.score={me:0,opp:0,gMe:0,gOpp:0};
   game.phase='point';game.timer=1.4;game.feedSide=-1;
   document.body.classList.add('active');setMenu(false);
+  if(lessonMode())lessonStart(lessonStore.get());
   updateScore();updateStats();
 }
+byId('sTrainPat').addEventListener('change',()=>{if(lessonMode())lessonStart(lessonStore.get());else game.lesson=null;updateScore();});
 byId('quick').onclick=async()=>{
   if(tracker.busy)return;
   if(!tracker.on&&!remote.connected){
@@ -2502,7 +2577,7 @@ updateScore();
 requestAnimationFrame(loop);
 
 // חשיפה לבדיקות אוטומטיות
-window.__tennis = {ball,game,solveShot,predictLanding,stepBall,input,oppState,THREE,planOpp,processMeasure,remote,tracker,
+window.__tennis = {LESSONS,lessonStart,ball,game,solveShot,predictLanding,stepBall,input,oppState,THREE,planOpp,processMeasure,remote,tracker,
   camera,me,realBodies,wp,predictMeet,drawCam,sounds,use3D,profile,clock,physics,motion,flight,checkStroke,receivePose,oppHit,startFeed,mouseSwing,cam,liveTrack,
   onBallEvent,commitContact,frameAt,recordBall,play,resetTracking,audioInit,sfx,pair: startDisplayLink};
 window.__opp=opp;
