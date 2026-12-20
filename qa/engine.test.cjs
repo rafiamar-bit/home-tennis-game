@@ -177,3 +177,10 @@ test('a coloured, tilted frame is distinguished from a grid of court netting',()
   }
   assert.equal(valid({...m,rim:{score:.70,ratio:.65,x:.5,y:.5,a:-4,b:.01}}),false);
 });
+
+// ITF ball approval: dropped from 2.54 m onto a hard surface, the rebound is 1.35 to 1.47 m.
+test('bounce height matches the ITF drop test',()=>{
+  const b={p:new V(3,2.54+ball.R,5),v:new V(),w:new V()};let top=0,hit=false;
+  for(let i=0;i<240*3;i++){phys.stepBall(b,1/240,e=>{if(e==='bounce')hit=true;});if(hit){if(b.v.y<=0)break;top=Math.max(top,b.p.y-ball.R);}}
+  assert.ok(top>1.35&&top<1.47,`rebound ${top.toFixed(3)} m`);
+});

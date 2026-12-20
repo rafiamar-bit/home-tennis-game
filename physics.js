@@ -140,7 +140,8 @@ globalThis.makeTennisPhysics = function makeTennisPhysics(THREE, BALL, COURT) {
     if(p.y<R && v.y<0){
       const fall=-v.y;
       p.y=R;
-      const restitution=clamp(.79-.007*fall,.60,.79);
+      // Calibrated to the ITF drop test: 2.54 m onto a hard court rebounds 1.35 to 1.47 m.
+      const restitution=clamp(.826-.007*fall,.60,.81);
       const j=M*fall*(1+restitution);
       v.y=fall*restitution;
       friction(v,w,groundArm,up,zero,.61*j,0,1.03);

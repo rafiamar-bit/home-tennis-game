@@ -1772,6 +1772,7 @@ function endPoint(loser, reason) {
   rememberSwing();
   if(loser==='me' && game.rally.lastHitter==='opp' && !game.rally.attempted) showMiss();
   game.phase = 'point'; game.timer = 1.8; game.pointAt=game.time;
+  if (game.mode === 'match') oppState.react = { win: loser === 'me', at: game.time }; // the opponent reacts to the point
   if(coach()){
     if(game.rally.shot?.result!=='in'){
       game.streak=0;
@@ -1877,6 +1878,7 @@ function startFeed() {
   game.rally = { lastHitter: null, bounces: 0, net: false, shot: null, hits: 0 };
   oppState.plan = null;
   const type = 'fh';
+  oppState.reach = null;
   startSwing(opp, type, .8, () => {
     const head=wp(opp.racket,0,-physics.rim.offset,0);
     const p=Number.isFinite(head.y)&&head.y>.48&&head.y<1.5?head:opp.root.position.clone().add(new THREE.Vector3(-.65,1,.5));
@@ -1901,7 +1903,8 @@ function planOpp() {
   if (!plan) return null;
   const fh = plan.p.x <= opp.root.position.x + .3;
   plan.fh = fh;
-  plan.stand = new THREE.Vector3(plan.p.x + (fh ? .7 : -.7), 0, plan.p.z - .45);
+  // Stand where the swing naturally meets the ball: strings about 0.85 m in front of the body, 0.6 m to the hitting side.
+  plan.stand = new THREE.Vector3(plan.p.x + (fh ? .6 : -.3), 0, plan.p.z - .85);
   plan.hitAt = game.time + plan.t; plan.started = false;
   return plan;
 }
@@ -2218,7 +2221,7 @@ function drawGuidance(waiting){
 function loop(now) {
   requestAnimationFrame(loop);
   if (ROLE === 'camera') { trackFrame(now); return; } // הטלפון רק מצלם ושולח, בלי לרנדר את המשחק
-  const dt=clamp((now-last)/1000,0,.075);last=now;
+  const dt=clamp((now-last)/1000,0,.075)*(window.__timeScale??1);last=now; // __timeScale: slow motion for QA
   if(!remote.connected)trackFrame(now);
   if(!tracker.visible&&remote.connected&&performance.now()-remote.pictureAt>900&&!remote.cleared){
     cctx.clearRect(0,0,camCanvas.width,camCanvas.height);remote.cleared=true;
@@ -2267,11 +2270,15 @@ function loop(now) {
       if (!pl.started && game.time >= pl.hitAt - .75) {
         pl.started = true;
         startSwing(opp, pl.fh ? 'fh' : 'bh', 0, null, pl.hitAt - game.time);
+        oppState.reach = { p: pl.p.clone(), at: pl.hitAt }; // the strings are steered onto this point at this time
       }
       if (game.time >= pl.hitAt) {
         const reachD = Math.hypot(opp.root.position.x - pl.stand.x, opp.root.position.z - pl.stand.z);
         oppState.plan = null;
-        if (reachD < ui.level().oppReach) { oppHit(ball.p.clone(), false); }
+        if (reachD < ui.level().oppReach) {
+          if (oppState.reach) oppState.reach.p.copy(ball.p); // the exact point where the ball is struck
+          oppHit(ball.p.clone(), false);
+        }
       }
     }
   }
@@ -2315,7 +2322,32 @@ function loop(now) {
     }
     if (game.rally.lastHitter === 'me') opp._split = false;
   }
+  // Contact is locked to game time, so the forward swing peaks exactly when the ball arrives, at any frame rate.
+  if (oppState.reach && opp.anim.swing >= 0) opp.anim.swing = clamp((opp.anim.lead - (oppState.reach.at - game.time)) / opp.anim.swingDur, 0, .999);
   animateHuman(opp, waiting?0:dt);
+  // Reach: in the last 200 ms the hitting arm steers the strings onto the ball, then releases into the follow-through.
+  if (oppState.reach) {
+    const rc = oppState.reach, tl = rc.at - game.time;
+    if (tl < -.35 || opp.anim.swing < 0) oppState.reach = null;
+    else {
+      // The first frame drawn after contact shows the strings exactly on the ball.
+      const first = tl <= 0 && !rc.shown; if (first) rc.shown = true;
+      const w = tl > 0 ? 1 - ss(clamp(tl / .2, 0, 1)) : first ? 1 : Math.exp(tl * 13);
+      if (w > .01) {
+        const k = opp.holding === 'L' ? 'l' : 'r';
+        // Two-bone solve with forearm, hand and racket as one rigid segment ending at the string centre.
+        if (!opp.sweet) { opp.sweet = new THREE.Object3D(); opp.sweet.position.set(0, -physics.rim.offset, 0); opp.racket.add(opp.sweet); }
+        opp.root.updateMatrixWorld(true);
+        const from = wp(opp.sweet);
+        // Elbow stays low and slightly behind the shoulder, as in a real drive, blended in with the reach.
+        const sh = wp(opp[k + 'Sh']), low = sh.clone().add(new THREE.Vector3(k === 'r' ? -.12 : .12, -.5, -.18).applyQuaternion(opp.root.quaternion));
+        placeChain(opp[k + 'Sh'], opp[k + 'El'], opp.sweet, from.lerp(rc.p, w), wp(opp[k + 'El']).lerp(low, w));
+        opp.root.updateMatrixWorld(true);
+        if (first) game.oppGap = wp(opp.racket, 0, -physics.rim.offset, 0).distanceTo(rc.p); // QA: strings to ball at contact, metres
+        if (first) rc.measure = true;
+      }
+    }
+  }
   // The opponent's eyes stay on the ball (critically damped, ω≈14 rad/s), held on the contact point briefly after a hit.
   {
     const hd = opp.headLook || (opp.headLook = { y: 0, x: 0 });
@@ -2329,12 +2361,29 @@ function loop(now) {
     hd.y += (clamp(ty, -1.3, 1.3) - hd.y) * k; hd.x += (clamp(tx, -.45, .6) - hd.x) * k;
     opp.head.rotation.set(hd.x, hd.y, 0);
   }
+  // After a point: a short fist pump when she wins it, a dropped head and shoulders when she loses it.
+  if (oppState.react) {
+    const re = oppState.react, t = game.time - re.at - .3;
+    if (t > 1.45 || game.phase !== 'point') oppState.react = null;
+    else if (t > 0 && opp.anim.swing < 0) {
+      const e = ss(clamp(t / .22, 0, 1)) * (1 - ss(clamp((t - 1.05) / .4, 0, 1)));
+      if (re.win) {
+        const pump = Math.sin(clamp(t - .2, 0, .5) * Math.PI * 4) * .22;
+        opp.lSh.rotation.set(-.95 * e - pump * e, 0, .25 * e); opp.lEl.rotation.x = -2.0 * e;
+        opp.spine.rotation.x += -.06 * e; opp.head.rotation.x += -.12 * e;
+      } else {
+        opp.spine.rotation.x += .2 * e; opp.head.rotation.set(.55 * e, opp.head.rotation.y * (1 - e), 0);
+        opp.hips.position.y -= .03 * e;
+      }
+    }
+  }
   me.root.position.set(smoothP.x, 0, smoothP.z);
   me.anim.speed = Math.min(Math.abs(pvx), 6);
   me.root.visible=game.view==='tp';
   playerAnimation(waiting?0:dt);
   crewLook(dt);
   for (const rb of realBodies) if(rb.h===me&&game.view==='fp'){rb.model.visible=rb.racket.visible=false;}else retarget(rb);
+  if (oppState.reach?.measure) { oppState.reach.measure = false; const rb = realBodies.find(r => r.h === opp); if (rb) game.oppGapVis = rb.racket.localToWorld(new THREE.Vector3(0, -physics.rim.offset, 0)).distanceTo(oppState.reach.p); } // QA: visible strings to ball
 
   goal.visible=coach() && game.phase==='live';
   // הכדור, הצל והשובל
