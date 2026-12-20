@@ -52,6 +52,17 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--lime)}
 #feedback{bottom:3%;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:16px;pointer-events:none;font-size:clamp(14px,1.1vw,21px);line-height:1.5;padding:11px 21px;width:max-content;max-width:92vw}
 #impactMap{width:73px;height:87px;display:block}
 #fbTip{color:#c0d7df;font-size:.94em}
+#fbCoach{color:var(--lime);font-size:.94em;font-weight:600}#fbCoach small{display:block;color:#c0d7df;font-weight:400}
+#coachOpen{width:100%;margin-top:8px}
+#coachSum{width:min(760px,96vw);top:50%;left:50%;transform:translate(-50%,-50%);max-height:95dvh;overflow:auto;z-index:12;box-shadow:0 0 0 150vmax #000a}
+#coachSum h2{margin:0;font-size:22px}#coachLead{margin:6px 0 10px;color:var(--muted)}
+#coachKeys{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.ck{border:1px solid var(--line);border-radius:14px;padding:10px 12px}.ck b{display:block;font-size:30px;line-height:1.1;color:var(--fg)}
+.ck span{font-size:13px;color:var(--muted)}.ck i{font-style:normal;font-size:14px;margin-inline-start:6px}.ck i.up{color:var(--lime)}.ck i.down{color:#ff8e69}
+.ck canvas{width:100%;height:34px;display:block;margin-top:6px}
+#coachPlan{margin-top:10px;font-size:14px;line-height:1.55}#coachPlan h3{margin:8px 0 2px;font-size:16px}#coachPlan ul{margin:0;padding-inline-start:18px}
+#coachPlan .m{display:inline-block;margin:2px 0 2px 10px;color:var(--muted)}#coachPlan .m b{color:var(--fg)}
+@media(max-height:550px){#coachSum{padding:10px 14px}#coachSum h2{font-size:18px}.ck b{font-size:24px}.ck canvas{height:28px}#coachPlan{font-size:13px}}
 #stats{left:2%;top:82px;line-height:1.55;font-size:14px}
 .focus #stats{display:none!important}
 #camwrap{left:2%;bottom:3%;width:min(285px,30vw);padding:10px;text-align:center;z-index:4}
@@ -178,6 +189,7 @@ body:not(.focus) #recLamp{display:none}
   <div class="row"><button id="recordSwitch" aria-pressed="false">הפעלת הקלטה</button><button id="bAssist" aria-pressed="true">סיוע בחבטה · פעיל</button></div>
   <div class="row"><button id="bCam">הפעל מצלמה</button><button id="bPhone">חיבור טלפון</button></div>
   <div class="row"><button id="bView">מבט מהעיניים</button><button id="bFull">מסך מלא</button><button id="mute">צליל פעיל</button></div>
+  <button id="coachOpen">המאמן: סיכום ותוכנית</button>
   <button id="resume">חזרה למגרש</button>
   <small id="hint">בלי מצלמה אפשר לשחק בעכבר ובחיצים.</small>
   <button id="phoneMode">השתמש במכשיר הזה כמצלמת טלפון</button>
@@ -195,9 +207,15 @@ body:not(.focus) #recLamp{display:none}
   <div class="row"><button class="primary" id="sendAttempts">הכנת מייל</button><button id="nextPart" hidden>החלק הבא</button><button id="eraseAttempts">מחיקת אימון</button></div>
   <div id="mailPart"></div><div id="mailStatus" role="status"></div><div id="downloads"></div>
 </section>
+<section id="coachSum" role="dialog" aria-modal="true" aria-labelledby="coachTitle" class="panel" hidden>
+  <div class="archiveHead"><h2 id="coachTitle">סיכום אימון</h2><button id="coachClose">סגירה</button></div>
+  <p id="coachLead"></p>
+  <div id="coachKeys"></div>
+  <div id="coachPlan"></div>
+</section>
 <section id="feedback" class="panel" hidden>
   <div id="hitMap"><canvas width="156" height="186" id="impactMap" aria-label="מיקום המגע המשוער"></canvas></div>
-  <div><div id="fbBody"></div><div id="fbTip"></div></div>
+  <div><div id="fbBody"></div><div id="fbTip"></div><div id="fbCoach" hidden></div></div>
 </section>
 <div id="stats" class="panel"></div>
 <div id="camwrap" class="panel" hidden>
@@ -227,6 +245,7 @@ body:not(.focus) #recLamp{display:none}
 import * as THREE from 'three';
 import {Attempts,archiveUI} from './src/attempts.mjs';
 import {StrokeWindow,assistedFace,passPlane} from './src/swing.mjs';
+import {analyzeStroke,frameFromL2,baselineOf,CoachBook,DRILLS,NAMES,KEYS,ASSESS_BALLS,drawSpark,summary as coachSummary} from './src/coach.mjs';
 import {Timing,Reach,crossing,presentPose,support,advance} from './src/playback.mjs';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
@@ -1702,6 +1721,7 @@ function processMeasure(m,now){
   tracker.lastSeen=now;tracker.visible=true;tracker.lastMeasure=m;
   const pair=profile.read(m,stamp,game.phase==='point'||game.mode==='idle');
   attempts.sample(now,m,pair?.current,stamp);
+  proSample(stamp,m,now);
   timing.pose(stamp+clock.screen,m.age??clock.camera,clock.network);
   if(established&&game.cameraExpected&&incoming()&&Math.abs(input.pz-ball.p.z)<3.7&&
      (!pair||(prior&&(!pair.previous||stamp-prior.t>cadence.lost())))){
@@ -2016,6 +2036,87 @@ function coachSay(text){
     const u=new SpeechSynthesisUtterance(text);u.voice=voice;u.lang=voice.lang;u.rate=1.02;speechSynthesis.speak(u);
   }catch{}
 }
+/* Pro coach (src/coach.mjs): technique from the pose sequence around each ball, one spoken
+   cue, an assessment that builds a weekly plan, and a session summary with trends. */
+const proCoach={frames:[],ball:[],ready:[],feeds:-1,feedT:null,base:null,last:null,
+  book:new CoachBook((()=>{try{return window.localStorage;}catch{return null;}})())};
+function proSample(stamp,m,now){
+  const f=frameFromL2(stamp,m?.L2,m?.confidence);
+  if(!f)return;
+  const P=proCoach;
+  if(game.mode==='training'&&game.stats&&game.stats.feeds!==P.feeds){P.feeds=game.stats.feeds;P.feedT=now;P.ball.length=0;}
+  if(Number.isFinite(m.aspect)&&m.aspect>0)P.aspect=m.aspect;
+  P.frames.push(f);while(P.frames.length&&stamp-P.frames[0].t>4500)P.frames.shift();
+  if(ball.active)P.ball.push([now,ball.p.z]);if(P.ball.length>120)P.ball.shift();
+  // Ready position right after the feed: the standing baseline for this session.
+  if(P.feedT!=null&&stamp-P.feedT<400&&stamp>=P.feedT-300){P.ready.push(f);if(P.ready.length>60)P.ready.shift();P.base=null;}
+}
+function proBall(){
+  const P=proCoach,r=game.rally;
+  r.proCue=null;
+  if(game.mode!=='training'||!game.cameraExpected||game.demo||P.feedT==null||r.proDone)return null;
+  r.proDone=true;
+  const frames=P.frames.filter(f=>f.t>=P.feedT-400);
+  if(frames.length<4)return null;
+  if(!P.base&&P.ready.length>=6)P.base=baselineOf(P.ready,proAspect());
+  const s=r.shot,hand=ui.hand();
+  const cur=P.book.cur||P.book.begin();
+  const a=analyzeStroke(frames,{hand,side:r.side?(r.side===hand?'fh':'bh'):undefined,feedT:P.feedT,
+    contactT:s?.time,ballTrack:P.ball.slice(),bodyZ:input.pz,aspect:proAspect(),aspectKnown:!!(tracker.on&&video.videoWidth||proCoach.aspect),
+    baseline:P.base,focus:cur.focus});
+  P.book.add(a,s);P.last=a;
+  const c=a.cue,el=byId('fbCoach'),d=cur.drills.find(x=>x.tries<x.balls)||cur.drills.at(-1);
+  const status=P.book.phase==='assess'&&!cur.assessDone?`הערכה <bdi>${Math.min(cur.balls,ASSESS_BALLS)}/${ASSESS_BALLS}</bdi>`:
+    d?`${DRILLS[d.key].name} <bdi>${d.hits}/${d.tries}</bdi> · יעד <bdi>${d.need}/${d.balls}</bdi>`:'';
+  if(cur.assessDone&&!cur.assessSaid){cur.assessSaid=true;banner('ההערכה הושלמה · התוכנית מוכנה בתפריט','good');bannerT=2.6;}
+  el.hidden=!c&&!status;
+  el.innerHTML=(c?`${esc(c.text)}<small>${esc(c.why)}${status?' · '+status:''}</small>`:`<small>${status}</small>`);
+  if(c&&!c.praise&&!game.warmup?.active)r.proCue=c;
+  return a;
+}
+function proSpeak(){
+  const c=game.rally.proCue;
+  if(c)coachSay((game.rally.shot?.result==='in'?'יפה. ':'')+c.text);
+}
+function proAspect(){return tracker.on&&video.videoWidth&&video.videoHeight?video.videoWidth/video.videoHeight:proCoach.aspect||9/16;}
+const esc=t=>String(t??'').replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
+function proSessionEnd(){
+  const sum=proCoach.book.cur?.balls>=5?proCoach.book.finish():null;
+  if(sum)showCoachSummary(sum);
+}
+function showCoachSummary(sum){
+  const book=proCoach.book,plan=book.data.plan;
+  if(!sum){const list=book.data.sessions;const last=list.at(-1);
+    sum=last?coachSummary(last,list.slice(0,-1),plan):null;}
+  byId('coachTitle').textContent=sum?'סיכום אימון':'המאמן האישי';
+  byId('coachLead').textContent=!sum?`עדיין אין אימון שנמדד. אימון ראשון עם מצלמה הוא אימון הערכה של ${ASSESS_BALLS} כדורים, ואחריו נבנית תוכנית שבועית.`:
+    `${sum.rec.balls} כדורים נותחו · ${new Date(sum.rec.date).toLocaleDateString('he-IL')}`;
+  const keys=byId('coachKeys');keys.innerHTML='';
+  for(const k of sum?.key3||[]){
+    const box=document.createElement('div');box.className='ck';
+    const t=Number.isFinite(k.trend)&&k.trend!==0?`<i class="${k.trend>0?'up':'down'}">${k.trend>0?'▲':'▼'} ${Math.abs(k.trend)}</i>`:'';
+    box.innerHTML=`<span>${esc(k.label)}</span><b>${Number.isFinite(k.value)?k.value+k.unit:'—'}${t}</b>`;
+    const cv=document.createElement('canvas');box.append(cv);keys.append(box);
+    requestAnimationFrame(()=>{const w=cv.clientWidth||120,h=cv.clientHeight||34,dpr=Math.min(2,devicePixelRatio||1);
+      cv.width=w*dpr;cv.height=h*dpr;const ctx=cv.getContext('2d');ctx.scale(dpr,dpr);drawSpark(ctx,w,h,k.series);});
+  }
+  const parts=[];
+  if(sum){
+    const avg=sum.rec.avg||{};
+    parts.push('<h3>המדדים באימון</h3>'+KEYS.filter(k=>Number.isFinite(avg[k])).map(k=>`<span class="m">${NAMES[k]} <b>${Math.round(avg[k]*100)}</b></span>`).join('')||'');
+    const dr=(sum.rec.drills||[]).filter(d=>d.tries);
+    if(dr.length)parts.push('<h3>תרגילים</h3><ul>'+dr.map(d=>`<li>${DRILLS[d.key].name}: ${d.hits} מתוך ${d.tries} ${d.hits>=d.need&&d.tries>=d.balls?'· הושג ✓':`· יעד <bdi>${d.need}/${d.balls}</bdi>`}</li>`).join('')+'</ul>');
+  }
+  if(plan){
+    const next=plan.sessions[plan.next%plan.sessions.length];
+    parts.push(`<h3>התוכנית השבועית · מיקוד: ${plan.focus.map(k=>NAMES[k]).join(', ')}</h3><ul>`+
+      plan.sessions.map((x,i)=>`<li${x===next?' style="color:var(--lime)"':''}>יום ${x.day}' · ${x.title}: ${x.drills.map(k=>`<b>${DRILLS[k].name}</b> · יעד <bdi>${DRILLS[k].need}/${DRILLS[k].balls}</bdi> · ${DRILLS[k].text}`).join('. ')}</li>`).join('')+'</ul>');
+  }else parts.push(`<h3>הערכה</h3><ul><li>${ASSESS_BALLS} כדורים בקצב שלך. המאמן מודד סיבוב כתפיים, ברכיים, נקודת מגע, סיום, יציבות ראש, קפיצת פיצול וחזרה לעמדה.</li></ul>`);
+  byId('coachPlan').innerHTML=parts.join('');
+  byId('coachSum').hidden=false;
+}
+byId('coachOpen').onclick=()=>showCoachSummary(null);
+byId('coachClose').onclick=()=>{byId('coachSum').hidden=true;};
 function beginWarmup(){
   game.warmup={active:true,tries:0,hits:0,next:lessonStore.get()};
   game.stage=0;
@@ -2049,7 +2150,7 @@ function lessonJudge(){
   r.lessonDone=true;
   const L=LESSONS[st.i],s=r.shot;
   st.tries++;
-  if(!s){st.fails++;coachSay(fbTip.textContent);return;} // no contact: the miss text already says where the ball passed
+  if(!s){st.fails++;if(!game.rally.proCue)coachSay(fbTip.textContent);return;} // no contact: the miss text already says where the ball passed
   const good=!!L.ok(s);
   byId('feedback').hidden=false;game.feedbackUntil=game.time+3.4;
   if(good){
@@ -2061,7 +2162,8 @@ function lessonJudge(){
     }else{fbTip.textContent=`יפה. ${st.ok} מתוך ${L.need}`;coachSay('יפה');}
   }else{
     st.fails++;
-    const tip=L.tip(s);fbTip.textContent=tip;coachSay(tip);
+    const tip=L.tip(s);fbTip.textContent=tip;
+    if(!game.rally.proCue)coachSay(tip);
   }
   // After five misses in a row the coach slows the feed down until the next success.
   game.stage=Math.max(0,L.stage-(st.fails>=5?1:0));
@@ -2342,7 +2444,9 @@ function endPoint(loser, reason) {
   const sh = game.rally.shot;
   if (sh && !sh.judged && game.rally.lastHitter === 'me') { sh.judged = true; sh.result = reason === 'net' ? 'net' : reason === 'out' ? sh.outKind || 'long' : 'in'; showFeedback(sh); }
   attempts.end(reason,game.rally,clock);
+  proBall();
   if(game.warmup?.active)finishWarmupBall();else lessonJudge();
+  proSpeak();
   updateScore();
 }
 function onBallEvent(e, p,fall) {
@@ -2671,7 +2775,7 @@ function scoreCall() {
    ========================================================= */
 function setMenu(open){
   if(game.mode==='idle')return;
-  if(open){attempts.end('paused',game.rally,clock);game.rally.press=null;}
+  if(open){attempts.end('paused',game.rally,clock);game.rally.press=null;proSessionEnd();}
   document.body.classList.toggle('focus',!open);game.paused=open;
   byId('focusMode').textContent=open?'חזרה למשחק':'☰  תפריט';
   byId('resume').textContent=game.cameraExpected&&!tracker.on&&!remote.connected?'המשך בלי מצלמה':'חזרה למגרש';
@@ -3229,7 +3333,7 @@ updateScore();
 requestAnimationFrame(loop);
 
 // חשיפה לבדיקות אוטומטיות
-window.__tennis = {attempts,endPoint,repeatFeed,beginWarmup,trackFrame,sight,ballMesh,arm,ghost,timing,output,reach,rememberTiming,contactReach,LESSONS,lessonStart,ball,game,solveShot,predictLanding,stepBall,input,oppState,THREE,planOpp,processMeasure,remote,tracker,
+window.__tennis = {attempts,proCoach,showCoachSummary,proBall,endPoint,repeatFeed,beginWarmup,trackFrame,sight,ballMesh,arm,ghost,timing,output,reach,rememberTiming,contactReach,LESSONS,lessonStart,ball,game,solveShot,predictLanding,stepBall,input,oppState,THREE,planOpp,processMeasure,remote,tracker,
   camera,me,realBodies,wp,predictMeet,drawCam,sounds,use3D,profile,clock,physics,motion,flight,checkStroke,receivePose,configureAssist,tryStroke,oppHit,startFeed,mouseSwing,cam,liveTrack,
   onBallEvent,commitContact,frameAt,recordBall,play,resetTracking,audioInit,sfx,pair: startDisplayLink};
 window.__opp=opp;
