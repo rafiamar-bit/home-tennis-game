@@ -2,3 +2,17 @@
 node_modules/
 .DS_Store
 Thumbs.db
+.signing/
+*.p12
+*.jks
+*.keystore
+*.idsig
+keypass
+build/
+__pycache__/
+*.pyc
+.env
+sdk/
+/cpu*.png
+/gpu*.png
+/apkcamera.png

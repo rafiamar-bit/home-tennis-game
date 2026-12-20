@@ -1,0 +1,13 @@
+{
+  "name": "home-tennis-game",
+  "private": true,
+  "version": "2.0.1",
+  "scripts": {
+    "bundle": "python3 src/bundle.py",
+    "test": "node --test qa/*.cjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.0",
+    "three": "0.160.0"
+  }
+}

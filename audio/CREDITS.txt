@@ -1,0 +1,9 @@
+Tennis recordings, CC0 1.0
+https://creativecommons.org/publicdomain/zero/1.0/
+drive0-2   jacklilley   https://freesound.org/people/jacklilley/sounds/338122/
+touch0-3   rasskot      https://freesound.org/people/rasskot/sounds/245428/
+court0-2   RishkaBee    https://freesound.org/people/RishkaBee/sounds/579679/
+
+Clips were trimmed, high-pass filtered, levelled and faded. The game mixes
+the recorded impacts according to impulse, contact zone and listener distance.
+Frame and net effects are processed approximations using these recordings.
