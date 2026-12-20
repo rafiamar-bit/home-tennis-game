@@ -47,6 +47,24 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--lime)}
 #hint{display:block;text-align:center;color:var(--muted);margin-top:15px;line-height:1.4}
 #cue,#banner{top:17%;left:50%;transform:translateX(-50%);padding:8px 21px;border-radius:30px;pointer-events:none;white-space:nowrap;font-size:clamp(16px,1.9vw,31px);font-weight:bold}
 #banner{top:30%;transition:opacity .2s}
+#score:has(.board){padding:6px 10px 6px;min-width:0}
+.board{border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:clamp(14px,1.35vw,21px);line-height:1.25}
+.board th{text-align:right;padding:2px 8px 2px 10px;font-weight:700;white-space:nowrap}
+.board td{min-width:1.7em;text-align:center;padding:2px 5px;color:#c9d6de;font-weight:600}
+.board td.gm{color:#fff;background:#ffffff14}.board td.pt{color:#13251f;background:var(--lime);min-width:2.3em;font-weight:800}
+.board tr+tr td,.board tr+tr th{border-top:1px solid #ffffff22}
+.board sup{font-size:.6em;color:var(--muted)}
+.board .srv{display:inline-block;width:.5em;height:.5em;border-radius:50%;background:var(--lime);margin-left:6px;vertical-align:middle;box-shadow:0 0 6px var(--lime)}
+.board .nos{display:inline-block;width:.5em;margin-left:6px}
+#ends{position:fixed;inset:0;display:grid;place-items:center;pointer-events:none;z-index:4;background:radial-gradient(circle,#071928e6 0,#071928c0 55%,#0718288a);
+  color:#fff;font-weight:800;font-size:clamp(22px,4vw,48px);text-align:center;opacity:0;transition:opacity .45s}
+#ends.show{opacity:1}#ends small{display:block;font-size:.5em;color:var(--lime);font-weight:600;margin-top:6px}
+#ends:empty{display:none}
+#matchEnd{width:min(560px,96vw);top:50%;left:50%;transform:translate(-50%,-50%);max-height:95dvh;overflow:auto;z-index:12;box-shadow:0 0 0 150vmax #000a;text-align:center}
+#matchEnd h2{margin:2px 0 6px}#meSets{font-size:20px;font-weight:700;margin-bottom:8px;font-variant-numeric:tabular-nums}
+#meStats{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin-bottom:10px}
+#meStats td,#meStats th{padding:4px 8px;border-bottom:1px solid #ffffff18}#meStats td{font-weight:700;width:22%}#meStats th{font-weight:500;color:var(--muted)}
+@media(max-height:550px){#matchEnd{padding:10px 14px}#meStats td,#meStats th{padding:2px 6px;font-size:13px}#meSets{font-size:16px;margin-bottom:4px}#matchEnd h2{font-size:18px}}
 #cue.go{background:var(--lime);color:#13251f}
 .good{color:var(--lime)}.mid{color:#ffdf99}.bad{color:#ffa891}
 #feedback{bottom:3%;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:16px;pointer-events:none;font-size:clamp(14px,1.1vw,21px);line-height:1.5;padding:11px 21px;width:max-content;max-width:92vw}
@@ -145,7 +163,11 @@ body:not(.focus) #recLamp{display:none}
  <div id="score"></div>
  <div id="live"><i></i><span id="source">מוכן למשחק</span></div>
 </header>
-<div id="strike" hidden></div><div id="landing" hidden></div><button id="hear" hidden>הפעל צליל</button><div id="cue" role="status"></div><div id="banner"></div>
+<div id="strike" hidden></div><div id="landing" hidden></div><button id="hear" hidden>הפעל צליל</button><div id="cue" role="status"></div><div id="banner"></div><div id="ends" aria-live="polite"></div>
+<section id="matchEnd" class="panel" role="dialog" aria-modal="true" aria-labelledby="meTitle" hidden>
+  <h2 id="meTitle"></h2><div id="meSets"></div><table id="meStats"></table>
+  <div class="row"><button class="primary" id="meAgain">משחק חדש</button><button id="meClose">סגירה</button></div>
+</section>
 <section id="controls" class="panel">
   <button id="menuClose" type="button" aria-label="סגירה" title="סגירה">✕</button>
   <div class="overline" dir="ltr"><i></i> HOME TENNIS &nbsp; / &nbsp; 2.6.0</div>
@@ -163,6 +185,14 @@ body:not(.focus) #recLamp{display:none}
     <select id="sLevel" aria-label="רמת היריב">
       <option value="0">יריב מתחיל</option><option value="1" selected>יריב בינוני</option>
       <option value="2">יריב מתקדם</option><option value="3">יריב מקצוען</option>
+    </select>
+  </div>
+  <div class="row">
+    <select id="sStyle" aria-label="סגנון היריב">
+      <option value="baseliner">יריב: שחקן בסיס</option><option value="aggressive">יריב: התקפי</option><option value="counter">יריב: מחזיר הכול</option>
+    </select>
+    <select id="sSets" aria-label="אורך המשחק">
+      <option value="1">מערכה אחת</option><option value="3">הטוב מ-3 מערכות</option>
     </select>
   </div>
   <div id="deviceRow" class="row">
