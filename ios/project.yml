@@ -1,0 +1,39 @@
+# File: ios/project.yml
+# XcodeGen spec for the iPhone/iPad app. The CI workflow generates HomeTennis.xcodeproj from it.
+name: HomeTennis
+options:
+  bundleIdPrefix: com.rafiamar
+  deploymentTarget:
+    iOS: "15.0"
+settings:
+  base:
+    MARKETING_VERSION: "2.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    CODE_SIGN_STYLE: Automatic
+targets:
+  HomeTennis:
+    type: application
+    platform: iOS
+    sources: [HomeTennis]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rafiamar.hometennis
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO
+    info:
+      path: HomeTennis/Info.plist
+      properties:
+        CFBundleDisplayName: Home Tennis
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: { UIColorName: "" }
+        UIRequiresFullScreen: true
+        UIStatusBarHidden: true
+        UIViewControllerBasedStatusBarAppearance: false
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight, UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight, UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown]
+        NSCameraUsageDescription: "המצלמה מזהה את התנועה שלך ואת המחבט כדי לשחק טניס."
+        ITSAppUsesNonExemptEncryption: false
