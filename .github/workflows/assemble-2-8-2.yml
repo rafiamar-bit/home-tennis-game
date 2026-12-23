@@ -7,7 +7,7 @@ on:
 permissions: {}
 jobs:
   assemble:
-    if: github.repository == 'rafiamar-bit/home-tennis-game' && github.event.before == '9114ef3ea638913f19f2c418624bc107383f4a78'
+    if: github.repository == 'rafiamar-bit/home-tennis-game' && github.event.before == 'f092d2e99ebe7ed59da7d635d4ab4ee5335c807f'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -26,7 +26,7 @@ jobs:
           cd "$RUNNER_TEMP"
           echo 'b2c738fe47281b29f011b7d7405767601bc8280dace1bceb9fa3329a641d6a8d  HomeTennis.apk' | sha256sum --check -
           cat "$GITHUB_WORKSPACE"/android/release-2.8.2/part* | git apply --binary -
-          echo '723d605fbbc4e05c494f2a04ed9f986ad7d1062deb74486d9bbfeef16918f47e  HomeTennis.apk' | sha256sum --check -
+          echo 'ec3d4a31727fbdea575761a3ecee84c4758fe0c99652793f33e385998b7f87c4  HomeTennis.apk' | sha256sum --check -
       - name: Store the verified blob for the release commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -36,5 +36,5 @@ jobs:
           cd "$RUNNER_TEMP"
           { printf '{"encoding":"base64","content":"'; base64 -w0 HomeTennis.apk; printf '"}'; } > apk.json
           actual=$(gh api --method POST "repos/$GITHUB_REPOSITORY/git/blobs" --input apk.json --jq '.sha')
-          test "$actual" = "64ace1e7c3f98aed1f7f63bf492eda3496e6eede"
+          test "$actual" = "cec99e75fbeaf82163dd3aa5d0ffaf63ee241113"
           echo "Verified HomeTennis.apk as $actual"
