@@ -49,7 +49,9 @@ async function replay(t=window.__tennis){
   const m={visible:true,hand:'R',hipX:.47,torso:.2,dt:.033,wr:[.32,0,-.44],normal:[0,0,-1],shaft:[1,0,0],src:'hand'};
   for(let i=0;i<25;i++)processMeasure({...m,seq:i},1000+i*33);
   assert(liveTrack()&&profile.ready,'Not automatically ready');
-  processMeasure({visible:false},2050);assert(!liveTrack(),'Tracking did not drop');
+  // Last valid sample at 1792 ms. A short dropout is tolerated until 260 ms.
+  processMeasure({visible:false},2050);assert(liveTrack(),'Short gap broke the track');
+  processMeasure({visible:false},2060);assert(!liveTrack(),'Tracking did not drop');
   $('linkPanel').hidden=false;$('dismiss').click();
   assert($('linkPanel').hidden&&remote.connected,'Hide disconnected the camera');
   $('unlink').click();assert(!remote.connected,'Unlink failed');

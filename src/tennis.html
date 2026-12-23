@@ -3643,7 +3643,8 @@ function updateLab(now){
   byId('labStage').textContent=watching?'צפייה חוזרת':n===3?'לימוד תנועה · הושלם':'לימוד תנועה · '+(n+1)+' מתוך 3';
   byId('labTitle').textContent=watching?'שחזור הדמות':stage;
   byId('labMeter').value=n;
-  byId('labHint').textContent=watching?'הדמות משחזרת את שלוש התנועות ששמרת.':!ok?'ודא שהכתפיים, המותניים ויד המחבט בתמונה.':tip;
+  const weak=ok&&[11,12,23,24,profile.last.hand==='R'?16:15].some(i=>(profile.last.confidence?.[i]??1)<.45);
+  byId('labHint').textContent=watching?'הדמות משחזרת את שלוש התנועות ששמרת.':(!ok||weak)?'ודא שהכתפיים, המותניים ויד המחבט בתמונה.':tip;
   byId('latency').textContent=watching?'חזרה אוטומטית למעקב חי':ok?'גיל דגימת התנועה '+Math.max(0,Math.round(now-profile.last.t-clock.screen))+' אלפיות שנייה':'מחפש את הגוף';
   byId('eraseMotion').hidden=byId('watch').hidden=!mirror.saved;
   byId('watch').textContent=watching?'חזרה לשידור חי':'שחזור התנועות';
@@ -3726,7 +3727,8 @@ function play(mode){
     game.style=byId('sStyle').value;
     game.match=Score.newMatch({sets:+byId('sSets').value,firstServer:Math.random()<.5?'me':'opp'});
     game.timer=2.6;
-    setTimeout(()=>banner(`הטלת מטבע: ${game.match.server==='me'?'אתה מגיש ראשון':'היריב מגיש ראשון'}`,'mid',2.2),150);
+    const matchAtStart=game.match;
+    setTimeout(()=>game.match===matchAtStart&&banner(`הטלת מטבע: ${matchAtStart.server==='me'?'אתה מגיש ראשון':'היריב מגיש ראשון'}`,'mid',2.2),150);
   }
   document.body.classList.add('active');setMenu(false);
   if(lessonMode()){
