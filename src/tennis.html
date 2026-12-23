@@ -159,6 +159,21 @@ body:not(.focus) #recLamp{display:none}
 #eraseAttempts{color:#ffbcb6}
 @media(max-height:550px){#recLamp{top:50px;font-size:11px;padding:4px 7px}#history{padding:10px 14px}#history h2{font-size:18px}#recipientBox{display:flex;gap:10px;align-items:center}#recipientBox input{flex:1}}
 @media(max-width:515px){.archiveCols{display:block}#attemptList{width:100%;max-height:22dvh;margin-top:9px}#history{padding:14px}}
+#learn{width:100%;margin:6px 0;color:#ddff72;border:1px solid #caff5670}
+#learn.primary{color:#071928;background:#d9fc74}
+#lab{display:none;right:2vw;bottom:3vh;width:min(34vw,375px);padding:16px;z-index:6}
+.learning.focus #lab{display:block}
+.learning.focus :is(#score,#cue,#live,#banner,#recLamp,#stats){display:none!important}
+.learning.focus #camwrap:not([hidden]){width:min(29vw,420px);bottom:3vh;left:2vw}
+body.learning.focus #camview{max-height:68dvh}
+#lab b,#lab small{color:#d9fc74}
+#lab h2{font-size:clamp(18px,2.1vw,28px);margin:6px 0}
+#lab p{font-size:15px;line-height:1.45;margin:6px 0 10px}
+#lab progress{accent-color:#d9fc74;display:block;width:100%;height:6px;margin:6px 0}
+#lab button{padding:7px 10px;min-height:38px}
+#lab small{display:block;font-variant-numeric:tabular-nums}
+@media(max-height:530px){#lab{padding:9px}#lab p,#lab button,#lab small{font-size:12px}#lab .row{margin-top:5px}}
+@media(orientation:portrait){.learning.focus #lab{width:94vw;right:3vw;bottom:2vh;padding:10px}.learning.focus #camwrap:not([hidden]){top:2vh;bottom:auto;width:31vw}body.learning.focus #camview{max-height:19dvh}#lab p{margin:4px 0}}
 </style>
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
@@ -182,11 +197,18 @@ body:not(.focus) #recLamp{display:none}
   <h2 id="meTitle"></h2><div id="meSets"></div><table id="meStats"></table>
   <div class="row"><button class="primary" id="meAgain">משחק חדש</button><button id="meClose">סגירה</button></div>
 </section>
+<aside id="lab" class="panel">
+ <b id="labStage"></b><progress max="3" value="0" id="labMeter"></progress>
+ <h2 id="labTitle" aria-live="polite"></h2><p id="labHint"></p><small id="latency"></small>
+ <div class="row"><button id="watch">שחזור התנועות</button><button class="primary" id="practiceNow">מעבר לאימון</button></div>
+ <div class="row"><button id="again">לימוד מחדש</button><button id="eraseMotion">מחיקת פרופיל</button></div>
+</aside>
 <section id="controls" class="panel">
   <button id="menuClose" type="button" aria-label="סגירה" title="סגירה">✕</button>
-  <div class="overline" dir="ltr"><i></i> HOME TENNIS &nbsp; / &nbsp; 2.7.2</div>
+  <div class="overline" dir="ltr"><i></i> HOME TENNIS &nbsp; / &nbsp; 2.8.0</div>
   <h1>עולים למגרש</h1>
   <p id="intro">כשהסימון הופך לירוק, הנף את המחבט קדימה. בעשרת כדורי החימום המשחק מתאים את התזמון לתנועה שלך.</p>
+  <button id="learn">לימוד תנועה אישי</button>
   <button id="quick" class="primary">התחל אימון עם מצלמה והקלטה</button>
   <small id="recNotice">הסרטונים נשמרים במכשיר ללא קול. השליחה במייל באישורך.</small>
   <div id="recControls" class="row"><button id="plain">אימון ללא הקלטה</button><button id="archive">ניסיונות ומייל</button></div>
@@ -319,6 +341,9 @@ const clock=new motion.Clock(), profile=new motion.Profile();
 const {stepBall}=physics;
 const timing=new Timing(), reach=new Reach();
 const output={external:false,refresh:60,route:'unknown',saved:new Map()};
+import {Mirror} from './src/mirror.mjs';
+const mirror=new Mirror();
+let lastBody=null,review=null,spoken=-1,oldView=null,labRefresh=-Infinity;
 let presented=null, pendingPairs=[];
 function configureOutput(reset=false){
   const route=(remote.connected?'remote':'camera')+(output.external?'-wall':'-local');
@@ -1169,14 +1194,14 @@ function alignRacket(h,f,hand){
 }
 function bodyDrive(h,cur,dt){
   const pts=cur.joints,base=h.root.position,V=THREE.Vector3;
-  const center=base.clone().add(new V(0,profile.hipHeight,-.20));
+  const center=base.clone().add(new V(0,cur.hip??profile.hipHeight,-.20));
   const joint=i=>pts[i].clone().add(center);
   const confidence=i=>cur.confidence?.[i]??1;
   const hand=cur.hand,wr=playerWrist(cur.f);
   const fresh=!h.plants||!cur.continuous;
-  const blend=s=>fresh?1:1-Math.exp(-dt*s);
+  const blend=s=>fresh?1:1-Math.exp(-dt*s*(cur.wr.length()>.3?1.65:1.2));
   if(fresh)h.plants={};
-  const hipsY=clamp(.91+profile.hipHeight-profile.neutralHip,.65,1.04);
+  const hipsY=clamp(.91+(cur.hip??profile.hipHeight)-profile.neutralHip,.65,1.04);
   const across=pts?.[11].clone().sub(pts[12]);
   const pelvis=pts?.[23].clone().sub(pts[24]);
   const upper=pts?.[11].clone().lerp(pts[12],.5);
@@ -1230,7 +1255,7 @@ function resetHuman(h){
   for(const b of [h.hips,h.spine,h.head,h.lHip,h.rHip,h.lKn,h.rKn,h.lEl,h.rEl])b.rotation.set(0,0,0);
 }
 function playerAnimation(dt){
-  if(liveTrack()){bodyDrive(me,presented||profile.last,dt);return;}
+  if(review!==null&&presented||liveTrack()){bodyDrive(me,presented||profile.last,dt);return;}
   if(me.liveFace)resetHuman(me);
   animateHuman(me,dt);
   // Keep the demo racket connected to the same string bed that hit the ball.
@@ -1692,6 +1717,7 @@ const remote={peer:null,conn:null,connected:false,epoch:null,code:null,
 };
 const lens=byId('lens');
 function resetTracking(){
+  lastBody=null;mirror.clear();
   attempts.end('paused',game.rally,clock);
   tracker.visible=false;tracker.ready=false;tracker.lastSeen=0;tracker.lastVT=-1;tracker.lastFrame=0;
   practice.L.length=practice.R.length=0;tracker.oldL=null;
@@ -1931,7 +1957,11 @@ function tryBackground(ticket){
         const m=data.body.landmarks?.length?measure(data.body,job.dt,job.start,data.frame,data.hands):{visible:false};
         if(job.epoch===tracker.epoch)completeFrame(m,job.dt,job.start,job.age,data.frame);
       }catch(e){console.warn('Frame unavailable',e);fail();}
-      finally{data.frame?.close();}
+      finally{
+        data.frame?.close();
+        // Start the newest available frame now instead of waiting for another render.
+        if(tracker.on&&worker===tracker.worker&&!document.hidden)trackFrame(performance.now());
+      }
     };
     worker.postMessage({kind:'init',gpu,variant:MOBILE||!gpu?'lite':'full'});
   });
@@ -1941,7 +1971,7 @@ async function enqueueFrame(dt,start,age){
   const job=tracker.inFlight={id:++tracker.jobSeq,dt,start,age,ticket:tracker.ticket,epoch:tracker.epoch};
   tracker.watchdog=setTimeout(()=>{if(job===tracker.inFlight)tracker.workerFail();},3500);
   try{
-    const scale=Math.min(1,(MOBILE?656:800)/Math.max(video.videoWidth,video.videoHeight));
+    const scale=Math.min(1,(tracker.inferenceMs>65?480:MOBILE?656:800)/Math.max(video.videoWidth,video.videoHeight));
     const frame=await createImageBitmap(video,{resizeWidth:Math.round(video.videoWidth*scale),
       resizeHeight:Math.round(video.videoHeight*scale),resizeQuality:'low'});
     if(worker!==tracker.worker||tracker.inFlight!==job){frame.close();return;}
@@ -2021,7 +2051,7 @@ function measure(res,dt,now,source=video,hands=undefined){
     tracker.oldL=L;
     const switching=(dominant==='R'&&tracker.handScore>2.15)||(dominant==='L'&&tracker.handScore< -2.15);
     // A backhand crossing the torso is not a change of gripping hand.
-    if(switching&&(quietForHand()||(!profile.ready&&ROLE!=='camera'))&&(!held||now-held.time>440||alt?.score>.76)){
+    if(switching&&!(game.mode==='learn'&&mirror.step>0)&&(quietForHand()||(!profile.ready&&ROLE!=='camera'))&&(!held||now-held.time>440||alt?.score>.76)){
       dominant=other;hand=other;rim=alt;tracker.handScore=other==='R'?-4:4;
     }
   }
@@ -2106,8 +2136,9 @@ const cadence={gaps:[],median:33,last:0,
   lost(){return Math.max(260,2.2*this.median);}};
 function processMeasure(m,now){
   if(!motion.valid(m)){
+    lastBody=null;if(game.mode==='learn')mirror.clear();
     attempts.sample(now,m,null);
-    if(incoming()&&now-tracker.lastSeen>cadence.lost()+80)game.rally.stroke?.clear();
+    if(incoming())game.rally.stroke?.clear();
     tracker.stillSince=0;
     if(incoming()&&game.cameraExpected&&Math.abs(input.pz-ball.p.z)<3.7&&now-tracker.lastSeen>cadence.lost())game.rally.uncertain=true;
     if(now-tracker.lastSeen>Math.max(155,cadence.lost())){profile.gap();tracker.visible=false;}
@@ -2123,7 +2154,9 @@ function processMeasure(m,now){
   if(profile.last?.hand&&profile.last.hand!==m.hand)profile.gap();
   if(byId('sHand').value==='auto')dominant=m.hand;
   tracker.lastSeen=now;tracker.visible=true;tracker.lastMeasure=m;
-  const pair=profile.read(m,stamp,game.phase==='point'||game.mode==='idle');
+  const pair=profile.read(m,stamp,game.mode==='learn'?mirror.step===0:game.phase==='point'||game.mode==='idle');
+  lastBody=pair?.previous??null;
+  if(game.mode==='learn'&&!game.paused&&review===null)mirror.sample(pair?.current,profile.hipHeight);
   attempts.sample(now,m,pair?.current,stamp);
   proSample(stamp,m,now);
   timing.pose(stamp+clock.screen,m.age??clock.camera,clock.network);
@@ -2809,7 +2842,7 @@ function receivePose(prev,cur,now){
 
   if(!checkStroke(prev,cur)&&guided())tryStroke(cur.t);
 }
-function tryStroke(time){
+function tryStroke(time,buffered=false){
   const r=game.rally,w=r.stroke;
   if(!w||!guided()||!incoming()||r.pending||r.net)return false;
   if(!w.meet){
@@ -2818,14 +2851,16 @@ function tryStroke(time){
     w.meet=frameAt(t);
   }
   const at=w.meet;
-  if(!at||time<at.t+42||time>at.t+330)return false;
-  const swing=w.candidate(at,game.mode==='training');
+  const training=game.mode==='training';
+  if(!at||time>at.t+(training?465:330))return false;
+  let swing=training?w.transverse(at,!!game.warmup?.active):null;
+  if(!swing&&!buffered&&time>=at.t+42&&time<=at.t+330)swing=w.candidate(at,training);
   if(!swing)return false;
   const {hit,velocity}=assistedFace(swing,at,physics,motion,BALL.R);
   pendingOffset=swing.error;
   const ok=commitContact(at,hit,velocity,'assist',at.t);
   pendingOffset=null;
-  if(ok){r.shot.swingOffset=swing.error;timing.assisted++;}
+  if(ok){r.shot.swingOffset=swing.error;r.shot.source=swing.source??'racket';timing.assisted++;}
   return ok;
 }
 function checkStroke(prev,cur){
@@ -3472,6 +3507,10 @@ function showMiss(){
   byId('hitMap').hidden=true;
   fbBody.textContent='ללא מגע';
   if(game.rally.uncertain){fbTip.textContent='חסרות דגימות תנועה ליד הכדור';return;}
+  const pass=guided()&&game.rally.stroke?.crossing;
+  if(pass){
+    fbTip.textContent=pass.error<0?'התנופה הקדימה את הכדור. חכה עוד רגע':'התנופה איחרה לכדור. התחל קצת קודם';return;
+  }
   if(guided()&&game.rally.stroke&&!game.rally.stroke.lastSwing){
     fbTip.textContent='לא זוהתה תנופה. כשהסימון ירוק, הנף קדימה ולרוחב הגוף';return;
   }
@@ -3594,7 +3633,42 @@ function umpire(text) {
 /* =========================================================
    9. כפתורים
    ========================================================= */
+function updateLab(now){
+  const n=mirror.step,watching=review!==null,ok=liveTrack();
+  const stage=['עמידת מוצא','בקהנד','פורהנד','התנועות נלמדו'][n];
+  const dir=(mirror.draft.hand==='L')===(n===1)?'ימין':'שמאל';
+  const tip=n===0?'עמוד מול המצלמה עם המחבט והישאר יציב לשנייה.':
+    n===3?(mirror.persisted?'הפרופיל נשמר במכשיר. אפשר להמשיך לנוע מול הדמות.':'הפרופיל פעיל עד לסגירת הדף.'):
+    mirror.finish?'השלם את התנועה':mirror.peak?'הנף עכשיו לרוחב הגוף':'קח את המחבט לצד '+dir+' והנף לרוחב הגוף.';
+  byId('labStage').textContent=watching?'צפייה חוזרת':n===3?'לימוד תנועה · הושלם':'לימוד תנועה · '+(n+1)+' מתוך 3';
+  byId('labTitle').textContent=watching?'שחזור הדמות':stage;
+  byId('labMeter').value=n;
+  byId('labHint').textContent=watching?'הדמות משחזרת את שלוש התנועות ששמרת.':!ok?'ודא שהכתפיים, המותניים ויד המחבט בתמונה.':tip;
+  byId('latency').textContent=watching?'חזרה אוטומטית למעקב חי':ok?'גיל דגימת התנועה '+Math.max(0,Math.round(now-profile.last.t-clock.screen))+' אלפיות שנייה':'מחפש את הגוף';
+  byId('eraseMotion').hidden=byId('watch').hidden=!mirror.saved;
+  byId('watch').textContent=watching?'חזרה לשידור חי':'שחזור התנועות';
+  if(ok&&!watching&&spoken!==n){spoken=n;coachSay(stage+'. '+tip);}
+}
+byId('learn').onclick=async()=>{
+  if(tracker.busy)return;
+  const b=byId('learn');b.disabled=true;b.textContent='פותח מצלמה…';
+  const ok=tracker.on||remote.connected||await startCamera();
+  b.disabled=false;b.textContent='לימוד תנועה אישי';
+  if(!ok){byId('intro').textContent=byId('camstatus').textContent;return;}
+  mirror.reset();spoken=-1;review=null;oldView??=game.view;
+  play('learn');selectView('tp');byId('camwrap').classList.remove('compact');updateLab(performance.now());
+};
+byId('watch').onclick=()=>{review=review===null?performance.now():null;mirror.clear();me.plants=null;};
+byId('again').onclick=()=>{review=null;spoken=-1;mirror.reset();};
+byId('eraseMotion').onclick=()=>{
+  if(confirm('למחוק את התנועות שנשמרו במכשיר?')){
+    if(!mirror.forget())alert('מחיקת הפרופיל מהאחסון נכשלה');
+    review=null;spoken=-1;
+  }
+};
+byId('practiceNow').onclick=()=>{attempts.enable(false);play('training');};
 function setMenu(open){
+  if(open){review=null;mirror.clear();}
   if(game.mode==='idle')return;
   if(open){attempts.end('paused',game.rally,clock);game.rally.press=null;proSessionEnd();}
   document.body.classList.toggle('focus',!open);game.paused=open;
@@ -3629,6 +3703,8 @@ byId('menuClose').onclick=()=>{
 };
 byId('demo').onclick=()=>{if(remote.connected)disconnect();if(tracker.on)stopCamera();play('training');game.demo=true;byId('hear').hidden=game.muted||actx?.state==='running';};
 function play(mode){
+  document.body.classList.toggle('learning',mode==='learn');
+  if(mode!=='learn'&&oldView!==null){selectView(oldView);oldView=null;review=null;mirror.clear();}
   attempts.end('paused',game.rally,clock);attempts.nextSession();
   if(!remote.connected&&!tracker.on){input.pz=smoothP.z=PLAYER_BASE_Z;input.px=smoothP.x=0;}
   game.demo=false;mouseFrame=null;forecast=null;lastImpact=null;byId('hear').hidden=true;
@@ -3841,8 +3917,16 @@ function loop(now) {
   if(game.phase==='point'&&game.cameraExpected&&output.route==='changed')configureOutput();
   if(tracker.visible && performance.now()-tracker.lastSeen>(profile.ready?300:1550)){tracker.visible=false;profile.gap();}
   if(game.cameraExpected&&!game.paused&&!liveTrack()&&game.mode==='training'&&incoming()&&profile.ready)repeatFeed();
-  presented=liveTrack()?presentPose(profile.last,performance.now()-profile.last.t-clock.screen,physics):null;
-  const waiting=game.paused||game.cameraExpected&&!liveTrack();
+  const ageMs=liveTrack()?performance.now()-profile.last.t-clock.screen:0;
+  presented=liveTrack()?(mirror.follow(profile.last,lastBody,ageMs,physics)??presentPose(profile.last,ageMs,physics)):null;
+  if(game.mode==='learn'&&!game.paused){
+    if(review!==null){
+      const frame=mirror.replay(Math.max(0,now-review),THREE.Vector3,physics,smoothP);
+      if(frame)presented=frame;else review=null;
+    }
+    if(now-labRefresh>=120){labRefresh=now;updateLab(now);}
+  }
+  const waiting=game.paused||game.cameraExpected&&!liveTrack()&&review===null;
   const quiet=game.phase!=='live'&&game.phase!=='feed';
   if(remote.connected&&remote.lastQuiet!==quiet){remote.lastQuiet=quiet;remote.send({quiet});}
   if(!game.cameraExpected&&!waiting&&!tracker.on&&!remote.connected){
@@ -3852,8 +3936,8 @@ function loop(now) {
     input.px=clamp(input.px,-7,7);input.pz=clamp(input.pz,3,17);
   }
   const pvx=(input.px-smoothP.x)/Math.max(dt,.001);
-  smoothP.x+=(input.px-smoothP.x)*Math.min(1,dt*14);
-  smoothP.z+=(input.pz-smoothP.z)*Math.min(1,dt*14);
+  if(review===null){smoothP.x+=(input.px-smoothP.x)*Math.min(1,dt*(liveTrack()?32:14));
+  smoothP.z+=(input.pz-smoothP.z)*Math.min(1,dt*(liveTrack()?32:14));}
   if(game.demo&&incoming()&&!waiting&&ball.v.z>0){
     const offset=ball.p.z-(input.pz-.64);
     if(!game.rally.prepped && offset>-Math.abs(ball.v.z)*.25&&offset<-.25){
@@ -3878,6 +3962,8 @@ function loop(now) {
       if(r.pending&&game.time>=r.pending){delete r.pending;endPoint('me','double');}
       if(incoming()&&!r.pending){
         recordBall(now-acc*1000);
+        if(r.stroke&&!r.stroke.meet&&game.mode==='training'&&ball.p.z>=input.pz-contactReach())
+          tryStroke(r.stroke.samples.at(-1)?.t??-Infinity,true);
         if(r.press){
           if(game.time>r.press.until||!assist()||game.cameraExpected)r.press=null;
           else if(ball.p.z>=input.pz-.66)mouseSwing(...r.press.args,true);
@@ -4093,6 +4179,11 @@ function loop(now) {
     camLook.set(smoothP.x*.4,.58,-3);
     camLook.y=camPos.y-(camPos.z+3)*(.184*4.56/follow);
   }
+  if(game.mode==='learn'){
+    const distance=Math.max(3.35,2.65/camera.aspect);
+    camPos.set(smoothP.x,1.23,smoothP.z+distance);
+    camLook.set(smoothP.x,camera.aspect<1?.52:1,smoothP.z);
+  }
   camera.position.copy(camPos); camera.lookAt(camLook);
   // Contact: 60 ms micro-shake, stronger on a frame hit. No freeze, your real body keeps moving.
   if (game.view === 'fp' && lastImpact) {
@@ -4167,7 +4258,7 @@ updateScore();
 requestAnimationFrame(loop);
 
 // חשיפה לבדיקות אוטומטיות
-window.__tennis = {attempts,proCoach,showCoachSummary,proBall,endPoint,repeatFeed,beginWarmup,trackFrame,sight,ballMesh,arm,fpArm,ghost,timing,output,reach,rememberTiming,contactReach,LESSONS,lessonStart,ball,game,solveShot,predictLanding,stepBall,input,oppState,THREE,planOpp,processMeasure,remote,tracker,
+window.__tennis = {mirror,attempts,proCoach,showCoachSummary,proBall,endPoint,repeatFeed,beginWarmup,trackFrame,sight,ballMesh,arm,fpArm,ghost,timing,output,reach,rememberTiming,contactReach,LESSONS,lessonStart,ball,game,solveShot,predictLanding,stepBall,input,oppState,THREE,planOpp,processMeasure,remote,tracker,
   camera,me,realBodies,wp,predictMeet,drawCam,sounds,use3D,profile,clock,physics,motion,flight,checkStroke,receivePose,configureAssist,tryStroke,oppHit,startFeed,mouseSwing,cam,liveTrack,
   onBallEvent,commitContact,frameAt,recordBall,play,resetTracking,audioInit,sfx,pair: startDisplayLink};
 window.__opp=opp;
@@ -4187,7 +4278,12 @@ if(APK){
     tracker.resumePlay=false;
   };
 }
-if(ROLE==='display'&&params.has('demo'))byId('demo').click();
+if(ROLE==='display'&&params.has('learn')){
+  byId('controls').querySelector('h1').textContent='לימוד תנועה';
+  byId('intro').textContent='עמידת מוצא, בקהנד ופורהנד. דגימות התנועה נשמרות במכשיר ללא וידאו.';
+  byId('quick').classList.remove('primary');byId('learn').classList.add('primary');
+  byId('learn').textContent='הפעל מצלמה ללימוד תנועה';
+}else if(ROLE==='display'&&params.has('demo'))byId('demo').click();
 </script>
 </body>
 </html>

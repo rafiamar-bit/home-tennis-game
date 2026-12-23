@@ -1,0 +1,43 @@
+// mirror.test.cjs
+const {test}=require('node:test'),assert=require('node:assert/strict'),T=require('three'),V=T.Vector3;
+require('../physics.js');
+const physics=makeTennisPhysics(T,{R:.0335,M:.0577},{});
+function pose(t,x,hand='R'){
+  const wr=new V(x,.15,-.1),joints=Array.from({length:33},()=>new V());
+  joints[hand==='R'?16:15]=wr;
+  const f=physics.frame(new V(x+.5,1.1,12),new V(1,0,0),new V(0,0,-1));
+  return {t,hand,wr,joints,f,continuous:true};
+}
+for(const side of [1,-1])test('learn, play and anticipate the matching arm only '+side,async()=>{
+  const {Mirror,validProfile}=await import('../src/mirror.mjs');
+  const m=new Mirror(),hand=side===1?'R':'L';
+  let t=0;
+  function take(x){m.sample(pose(t+=100,x*side,hand),.95);}
+  for(let i=0;i<14;i++)take(0);
+  assert.equal(m.step,1);
+  for(const sign of [-1,1]){
+    for(const x of [0,.25,.48,.32,.12,-.19,-.22,-.22,-.2,-.1,0,0,0,0,0])take(x*sign);
+  }
+  assert.equal(m.step,3);assert.ok(validProfile(m.saved));
+  assert.equal(m.replay(0,V,physics,{x:0,z:12}).joints.length,33);
+  assert.equal(m.replay(30000,V,physics,{x:0,z:12}),null);
+  const p=pose(100,.32*side,hand),prev=pose(0,.48*side,hand);
+  const next=m.follow(p,prev,120,physics);
+  assert.ok(next&&next.wr.x*side<.32);
+  assert.ok(next.wr.distanceTo(p.wr)<=.106);
+  assert.equal(p.wr.x,.32*side);
+  assert.equal(m.follow(p,p,120,physics),null);
+  assert.equal(m.follow(p,prev,300,physics),null);
+  // A matching take-back must continue away from the body, never start the drive.
+  const prep=m.follow(p,pose(0,.15*side,hand),120,physics);
+  assert.ok(!prep||prep.wr.x*side>=.32);
+  const vertical=pose(0,.32*side,hand);vertical.wr.y=-.12;
+  assert.equal(m.follow(p,vertical,120,physics),null);
+  m.forget();assert.equal(m.saved,null);
+});
+test('stationary player, occlusion and hand changes cannot complete a swing',async()=>{
+ const {Mirror}=await import('../src/mirror.mjs');const m=new Mirror();
+ for(let i=0;i<40;i++)m.sample(pose(i*90,0),1);
+ m.sample(pose(3600,-.5),1);m.sample(null);m.sample(pose(3800,.2),1);
+ assert.equal(m.step,1);m.sample(pose(3900,.2,'L'),1);assert.equal(m.step,0);
+});

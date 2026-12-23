@@ -124,7 +124,7 @@ export class Attempts {
     if(w?.lastSwing)d.swing={speed:round(w.lastSwing.speed),center:xyz(w.lastSwing.center),
       offset:w.meet?round(w.lastSwing.t-w.meet.t):null};
     if(s)d.shot={ms:round(s.time-rec.t),method:s.method,zone:s.zone,tilt:round(s.tiltDeg),kmh:round(s.ballKmh),
-      result:s.result,timingMs:round(s.timingMs),swingOffset:round(s.swingOffset)};
+      result:s.result,source:s.source,timingMs:round(s.timingMs),swingOffset:round(s.swingOffset)};
     d.reason=reasonFor(d);
     if(rec.mr?.state==='recording')try{rec.mr.stop();}catch{rec.video=null;d.videoError=true;}
     const save=(async()=>{
@@ -170,7 +170,7 @@ export async function attachments(log,rows){
     info.push({...d,filename});
     if(blob)files.push(new File([blob],filename,{type:d.mime}));
   }
-  const report={version:'2.7.2',units:'m, ms, m/s',flightColumns:['ms','x','y','z','vx','vy','vz'],
+  const report={version:'2.8.0',units:'m, ms, m/s',flightColumns:['ms','x','y','z','vx','vy','vz'],
     landmarks:[11,12,13,14,15,16,23,24,25,26,27,28],attempts:info};
   files.push(new File([JSON.stringify(report)],'tennis-report.json',{type:'application/json'}));
   const summary=info.map(d=>d.number+'. '+label(d)+' · '+d.poses.length+' דגימות · '+d.invalid+' חסרות'+
