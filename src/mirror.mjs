@@ -33,7 +33,7 @@ export class Mirror {
   get total(){return this.draft.examples.back.length+this.draft.examples.fore.length;}
   get stance(){return this.step?1:this.buf.length?Math.min(1,(this.buf.at(-1).t-this.buf[0].t)/STANCE):0;}
   reset(){this.draft={examples:{back:[],fore:[]}};this.returning=false;this.rest=0;this.retry=false;this.step=0;this.clear();this.persisted=false;}
-  clear(){this.buf=[];this.peak=null;this.finish=null;this.neutral=null;}
+  clear(){this.buf=[];this.peak=null;this.finish=null;this.neutral=null;this.returning=false;this.hold=0;this.armed=false;this.outSince=null;this.anchor=null;}
   forget(){this.saved=null;this.reset();try{localStorage.removeItem(key);return true;}catch{return false;}}
   sample(p,hip){
     if(this.step===3)return;
@@ -41,51 +41,71 @@ export class Mirror {
       this.clear();return;
     }
     const t=p.t,prev=this.buf.at(-1);
-    if(this.draft.hand&&this.draft.hand!==p.hand)this.reset();
+    if(this.draft.hand&&this.draft.hand!==p.hand){if(this.total){this.clear();return;}this.reset();}
     if(prev&&(t<=prev.t||t-prev.t>300))this.clear();
     this.draft.hand=p.hand;
     const q={t,w:xyz(p.wr),j:p.joints.map(xyz),a:xyz(p.f.axis),n:xyz(p.f.n),h:hip};
-    let a=this.buf;
+    const a=this.buf;
 
     if(!this.step){
-      if(a.length&&(dist(q.w,a[0].w)>.095||dist(q.j[11],a[0].j[11])>.1||Math.abs(hip-a[0].h)>.09))a.length=0;
+      if(a.length&&(dist(q.w,a[0].w)>.095||[11,12,15,16].some(i=>dist(q.j[i],a[0].j[i])>.14)||Math.abs(hip-a[0].h)>.09))a.length=0;
       a.push(q);
       if(t-a[0].t<STANCE||a.length<9)return;
       this.draft.ready=a.slice(-160);this.step++;this.rest=t+550;this.clear();return;
     }
-    if(this.returning){
-      if(dist(q.w,this.draft.ready.at(-1).w)>.235)this.neutral=null;
-      else this.neutral??=t;
-      if(this.neutral===null||t-this.neutral<230||t<this.rest)return;
-      this.returning=false;this.clear();a=this.buf;
-    }
-    if(t<this.rest)return;
+    const ref=this.draft.ready.at(-1);
     const sign=(this.step===1?-1:1)*(p.hand==='R'?1:-1);
-    const u=sign*q.w[0],base=sign*this.draft.ready.at(-1).w[0];
+    const u=sign*q.w[0],base=sign*ref.w[0];
+    const free=p.hand==='R'?15:16;
+    const seen=(p.confidence?.[free]??1)>=.42;
+    const aligned=seen&&dist(q.w,ref.w)<.16&&dist(q.j[free],ref.j[free])<.20&&
+      [11,12].every(i=>dist(q.j[i],ref.j[i])<.135)&&Math.abs(hip-ref.h)<.12;
+    // A pass through the centre is not a return. Require a quiet interval
+    // inside the original stance, including both hands and torso rotation.
+    const stable=ms=>{
+      if(!aligned){this.anchor=null;this.hold=0;return false;}
+      if(!this.anchor||dist(q.w,this.anchor.w)>.08||dist(q.j[free],this.anchor.j[free])>.11||
+        [11,12].some(i=>dist(q.j[i],this.anchor.j[i])>.085))this.anchor=q;
+      this.hold=Math.min(1,(t-this.anchor.t)/ms);
+      return this.hold>=1;
+    };
     a.push(q);
-    if(a.length>160||t-a[0].t>3400){
-      if(this.peak){this.retry=true;this.clear();return;}
-      a.shift();
+    if(!this.armed){
+      while(a.length>2&&a[1].t<t-500)a.shift();
+      if(!stable(550)||t<this.rest)return;
+      this.armed=true;this.retry=false;this.anchor=null;this.hold=0;return;
     }
-    if(!this.peak&&a.length>8)a.shift();
-    if(!this.finish&&u>Math.max(.12,base+.1)&&(!this.peak||u>this.peak.u))this.peak={u,t};
-    if(!this.peak)return;
-    this.retry=false;
-    const span=t-this.peak.t,travel=this.peak.u-u;
-    if(!this.finish&&span>=55&&span<=1050&&travel>.32&&travel*1000/span>.58&&travel*1000/span<12)this.finish=t;
-    if(!this.finish&&span>1050){this.clear();this.retry=true;return;}
-    if(!this.finish||t-this.finish<420||a.length<5)return;
+    if(!this.peak&&!this.outSince)while(a.length>2&&a[1].t<t-550)a.shift();
+    if(t-a[0].t>9000){this.clear();this.retry=true;return;}
+    if(!this.returning){
+      if(u>Math.max(.15,base+.16)){
+        this.outSince??=t;
+        if(!this.peak||u>this.peak.u)this.peak={u,t};
+      }
+      if(!this.peak)return;
+      const span=t-this.peak.t,travel=this.peak.u-u;
+      if(span>1550){this.clear();this.retry=true;return;}
+      if(span<55||t-this.outSince<95||travel<.33||u>base-.065||travel*1000/span<.48||travel*1000/span>12)return;
+      this.finish=t;this.returning=true;this.anchor=null;this.hold=0;
+      return;
+    }
+    if(t-this.finish<360||!stable(950))return;
     const side=this.step===1?'back':'fore',clips=this.draft.examples[side];
-    // Keep storage and live comparison bounded even at 120 Hz.
-    const count=Math.min(48,a.length);
-    clips.push(Array.from({length:count},(_,i)=>a[Math.round(i*(a.length-1)/(count-1))]));
-    this.clear();this.rest=t+750;this.returning=true;
+    // Thin only after capturing the whole return. Preserve the fast stroke
+    // and keep all gaps within the same continuity limit as the sensor.
+    const clip=[a[0]];
+    for(let i=1;i<a.length-1;i++){
+      const interval=Math.abs(a[i].t-this.finish)<520?32:95;
+      if(a[i].t-clip.at(-1).t>=interval||a[i+1].t-clip.at(-1).t>300)clip.push(a[i]);
+    }
+    clip.push(a.at(-1));
+    clips.push(clip);
+    this.clear();this.rest=t+1300;
     if(clips.length<REPS)return;
     this.draft[side]=representative(clips);
-    this.step++;
+    this.step++;this.rest=t+3500;
     if(this.step===3){
-      this.returning=false;
-      if(!validProfile(this.draft)){this.reset();return;}
+      if(!validProfile(this.draft)){clips.pop();this.step=2;this.retry=true;return;}
       this.saved=this.draft;
       try{localStorage.setItem(key,JSON.stringify(this.saved));this.persisted=true;}catch{}
     }
@@ -120,8 +140,10 @@ export class Mirror {
     return {...p,wr:w,joints,f};
   }
   replay(ms,V,physics,root){
-    const s=this.saved;if(!s)return null;
-    for(const a of [s.ready,s.back,s.fore]){
+    const s=this.total?this.draft:this.saved;if(!s)return null;
+    const clips=s.examples?[s.ready,...s.examples.back,...s.examples.fore]:[s.ready,s.back,s.fore];
+    const elapsed=ms;
+    for(const [index,a] of clips.entries()){
       const duration=a.at(-1).t-a[0].t;
       if(ms>duration+350){ms-=duration+350;continue;}
       const t=Math.min(a.at(-1).t,a[0].t+ms);
@@ -130,7 +152,7 @@ export class Mirror {
       const wr=mix(q.w,r.w),hip=q.h+(r.h-q.h)*(t-q.t)/(r.t-q.t);
       const f=physics.frame(wr.clone().add(new V(root.x,hip,root.z-.20)),mix(q.a,r.a),mix(q.n,r.n));
       f.center.addScaledVector(f.axis,physics.rim.offset);
-      return {t:ms,hand:s.hand,wr,f,joints:q.j.map((j,n)=>mix(j,r.j[n])),hip,continuous:i>1};
+      return {t:elapsed,index,side:index===0?0:index<=(s.examples?.back.length??1)?1:2,hand:s.hand,wr,f,joints:q.j.map((j,n)=>mix(j,r.j[n])),hip,continuous:i>1};
     }
     return null;
   }

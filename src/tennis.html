@@ -208,7 +208,7 @@ body.learning.focus #camview{max-height:68dvh}
 </aside>
 <section id="controls" class="panel">
   <button id="menuClose" type="button" aria-label="סגירה" title="סגירה">✕</button>
-  <div class="overline" dir="ltr"><i></i> HOME TENNIS &nbsp; / &nbsp; 2.8.1</div>
+  <div class="overline" dir="ltr"><i></i> HOME TENNIS &nbsp; / &nbsp; 2.8.2</div>
   <h1>עולים למגרש</h1>
   <p id="intro">כשהסימון הופך לירוק, הנף את המחבט קדימה. בעשרת כדורי החימום המשחק מתאים את התזמון לתנועה שלך.</p>
   <button id="learn">לימוד תנועה אישי</button>
@@ -1198,6 +1198,7 @@ function alignRacket(h,f,hand){
 }
 function bodyDrive(h,cur,dt){
   const pts=cur.joints,base=h.root.position,V=THREE.Vector3;
+  h.trackedArms={};
   const center=base.clone().add(new V(0,cur.hip??profile.hipHeight,-.20));
   const joint=i=>pts[i].clone().add(center);
   const confidence=i=>cur.confidence?.[i]??1;
@@ -1240,6 +1241,7 @@ function bodyDrive(h,cur,dt){
     const wrist=active?wr:pts?joint(15+i):center.clone().add(new V(side*.35,.21,-.34));
     if(!active)wrist.lerp(second,h.dual);
     const hint=pts&&confidence(13+i)>.32?joint(13+i):center.clone().add(new V(side*.33,.23,-.05));
+    h.trackedArms[s]={wrist,hint};
     placeChain(anchor,el,palm,wrist,hint);
     const foot=pts&&confidence(27+i)>.4?joint(27+i):base.clone().add(new V(side*.29,.088,-.05));
     foot.x=base.x+clamp(foot.x-base.x,-.85,.85);
@@ -1259,7 +1261,8 @@ function resetHuman(h){
   for(const b of [h.hips,h.spine,h.head,h.lHip,h.rHip,h.lKn,h.rKn,h.lEl,h.rEl])b.rotation.set(0,0,0);
 }
 function playerAnimation(dt){
-  if(review!==null&&presented||liveTrack()){bodyDrive(me,presented||profile.last,dt);return;}
+  if((review!==null&&presented)||liveTrack()){bodyDrive(me,presented||profile.last,dt);return;}
+  if(game.mode==='learn'&&me.liveFace)return;
   if(me.liveFace)resetHuman(me);
   animateHuman(me,dt);
   // Keep the demo racket connected to the same string bed that hit the ball.
@@ -1334,8 +1337,13 @@ function retarget(rb) {
       const want=wp(a).sub(pivot).normalize().lerp(target.clone().sub(pivot).normalize(),clamp((excess+.025)*7,0,.92));
       aimBone(shoulder,a,want);
     }
-    placeChain(a,b,c,target,wp(k==='Left'?h.lEl:h.rEl));
-    if(h.dual>.01){
+    const arm=h.trackedArms?.[k==='Left'?'l':'r'];
+    placeChain(a,b,c,target,arm?.hint??wp(k==='Left'?h.lEl:h.rEl));
+    // Solve the free hand on the athlete's own skeleton as well, rather
+    // than copying the control rig's forearm direction alone.
+    const free=k==='Left'?'Right':'Left',otherArm=h.trackedArms?.[free==='Left'?'l':'r'];
+    if(otherArm)placeChain(B[free+'Arm'],B[free+'ForeArm'],B[free+'Hand'],otherArm.wrist,otherArm.hint);
+    if(!otherArm&&h.dual>.01){
       const other=k==='Left'?'Right':'Left',hand=B[other+'Hand'];
       const tip=target.clone().addScaledVector(h.liveFace.axis,.095);
       placeChain(B[other+'Arm'],B[other+'ForeArm'],hand,wp(hand).lerp(tip,h.dual),wp(other==='Left'?h.lEl:h.rEl));
@@ -1354,7 +1362,18 @@ function retarget(rb) {
     }
     if(B[key+'HandMiddle1'])aimBone(hand,B[key+'HandMiddle1'],h.liveFace.axis);
   }
-  if(!h.liveFace&&rb.grip){
+  if(h.liveFace&&rb.grip&&h.trackedArms){
+    const side=h.holding,free=side==='R'?'L':'R';
+    const rotation=h.racket.getWorldQuaternion(new THREE.Quaternion()),origin=playerWrist(h.liveFace);
+    gripHand(rb,side,rotation,origin,1,h.trackedArms[side.toLowerCase()].hint);
+    curlFingers(rb,side,1.15);
+    if(h.dual>.04){
+      gripHand(rb,free,rotation,origin.clone().addScaledVector(h.liveFace.axis,.095),h.dual,h.trackedArms[free.toLowerCase()].hint);
+      curlFingers(rb,free,h.dual*1.1);
+    }
+    model.updateMatrixWorld(true);
+    rb.racket.position.copy(origin);rb.racket.quaternion.copy(rotation);
+  }else if(!h.liveFace&&rb.grip){
     // Held by the real hand: the fist is posed from the racket and the arm solved to it.
     model.updateMatrixWorld(true);realGrip(rb);
   }else{
@@ -1546,7 +1565,7 @@ function gripInit(rb){
     const Qr=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x,y,z));
     const R0=H.clone().lerp(wp(Md),.5).addScaledVector(n,.03).addScaledVector(axis,-along);
     const hq=hand.getWorldQuaternion(new THREE.Quaternion());
-    return {q:hq.clone().invert().multiply(Qr),qi:Qr.clone().invert().multiply(hq),p:hand.worldToLocal(R0.clone())};
+    return {live:hand.worldToLocal(R0.clone().addScaledVector(axis,along-.06)).clampLength(0,.025),q:hq.clone().invert().multiply(Qr),qi:Qr.clone().invert().multiply(hq),p:hand.worldToLocal(R0.clone())};
   };
   rb.grip={R:make('R',.075,1),L:make('L',.165,-1)};
   if(!rb.grip.R||!rb.grip.L)rb.grip=null;
@@ -1562,7 +1581,7 @@ function gripHand(rb,side,Qr,R0,w,hint){
   const dA=Math.abs(hqA.dot(cq)),dB=Math.abs(hqB.dot(cq)),fl=rb.flip||(rb.flip={});
   if(fl[side]?dA>dB+.15:dB>dA+.15)fl[side]=!fl[side];
   const hq=_gq.copy(fl[side]?hqB:hqA);                        // wanted world rotation of the hand
-  const wrist=R0.clone().sub(g.p.clone().applyQuaternion(hq)); // wanted wrist position
+  const wrist=R0.clone().sub((rb.h.liveFace?g.live:g.p).clone().applyQuaternion(hq)); // wanted wrist position
   const cur=wp(c);wrist.lerp(cur,1-w);
   const reach=wp(a).distanceTo(wp(b))+wp(b).distanceTo(cur),excess=wp(a).distanceTo(wrist)-reach;
   if(sh&&excess>-.03){ // recruit the clavicle before the elbow locks
@@ -1975,7 +1994,7 @@ async function enqueueFrame(dt,start,age){
   const job=tracker.inFlight={id:++tracker.jobSeq,dt,start,age,ticket:tracker.ticket,epoch:tracker.epoch};
   tracker.watchdog=setTimeout(()=>{if(job===tracker.inFlight)tracker.workerFail();},3500);
   try{
-    const scale=Math.min(1,(tracker.inferenceMs>65?480:MOBILE?656:800)/Math.max(video.videoWidth,video.videoHeight));
+    const scale=Math.min(1,(tracker.inferenceMs>65?544:MOBILE?720:800)/Math.max(video.videoWidth,video.videoHeight));
     const frame=await createImageBitmap(video,{resizeWidth:Math.round(video.videoWidth*scale),
       resizeHeight:Math.round(video.videoHeight*scale),resizeQuality:'low'});
     if(worker!==tracker.worker||tracker.inFlight!==job){frame.close();return;}
@@ -2012,7 +2031,9 @@ function inspectRim(L,W,side,torso,pix){
   const x=L[wi].x*analysis.width,y=L[wi].y*analysis.height;
   const angle=Math.atan2(y-L[ei].y*analysis.height,x-L[ei].x*analysis.width);
   if((L[wi].visibility??1)<.42)return null;
-  const prior=tracker.rimHold?.hand===side&&performance.now()-tracker.rimHold.time<330?tracker.rimHold.theta:null;
+  const held=tracker.rimHold;
+  const prior=held?.hand===side&&performance.now()-held.time<230?
+    held.theta+Math.atan2(Math.sin(angle-held.arm),Math.cos(angle-held.arm)):null;
   const fit=motion.findRim(pix,analysis.width,analysis.height,x,y,torso*analysis.height,angle,prior);
   return fit&&{score:fit.score,x:fit.cx/analysis.width,y:fit.cy/analysis.height,ratio:fit.ratio,theta:fit.theta,rot:fit.rot,a:fit.a/analysis.height,b:fit.b/analysis.height};
 }
@@ -2075,10 +2096,11 @@ function measure(res,dt,now,source=video,hands=undefined){
   if(normal.lengthSq()<.1)normal.set(0,0,-1);
   const fingers=(H?H[9]:ix.clone().lerp(pk,.5)).clone().sub(origin).normalize();
   const shaft=fore.lerp(fingers,.28).normalize();
-  if(rim)tracker.rimHold={time:now,theta:rim.theta,hand};
+  const arm=Math.atan2(L[iw].y-L[iw-2].y,(L[iw].x-L[iw-2].x)*aspect);
+  if(rim)tracker.rimHold={time:now,theta:rim.theta,arm,hand,wr:wr.clone()};
   else if(tracker.rimHold?.hand===hand && now-tracker.rimHold.time<260){
-    const {theta,time}=tracker.rimHold;
-    shaft.lerp(new THREE.Vector3(-Math.cos(theta),-Math.sin(theta),shaft.z).normalize(),.88*(1-(now-time)/260)).normalize();
+    const fit=motion.carryRim(tracker.rimHold,arm,wr,now);
+    if(fit)shaft.lerp(new THREE.Vector3(-Math.cos(fit.theta),-Math.sin(fit.theta),shaft.z).normalize(),fit.weight).normalize();
   }
   if(rim){
     const planar=Math.max(.7,Math.sqrt(1-Math.min(.5,shaft.z*shaft.z)));
@@ -2140,7 +2162,7 @@ const cadence={gaps:[],median:33,last:0,
   lost(){return Math.max(260,2.2*this.median);}};
 function processMeasure(m,now){
   if(!motion.valid(m)){
-    lastBody=null;if(game.mode==='learn')mirror.clear();
+    lastBody=null;if(game.mode==='learn'&&now-tracker.lastSeen>230)mirror.clear();
     attempts.sample(now,m,null);
     if(incoming())game.rally.stroke?.clear();
     tracker.stillSince=0;
@@ -2495,7 +2517,7 @@ function fpArmSolve(side,g,Qr,R0,hint,w){
   const palmA=new V(0,0,1).applyQuaternion(Qr).dot(new V(0,0,-1).applyQuaternion(cam)); // palm of variant A toward the net
   if(Math.abs(palmA)>.2)A.flip[side]=(palmA>0)!==st.fh;
   const hq=A.flip[side]?hqB:hqA;
-  const W=R0.clone().sub(g.p.clone().applyQuaternion(hq));
+  const W=R0.clone().sub((rb.h.liveFace?g.live:g.p).clone().applyQuaternion(hq));
   if(w<1)W.lerp(new V(sx*.3,-.95,-.3).applyQuaternion(cam).add(camPos),1-w);
   // Elbow: mostly low and to the side of the body (a tennis wrist is laid back, not straight); the tracked elbow wins when it is seen.
   // The view sits behind the body, so the forearm aims at the lower outer corner of the screen,
@@ -3664,25 +3686,30 @@ function updateLab(now){
   const dir=(mirror.draft.hand==='L')===(n===1)?'ימין':'שמאל';
   const count=n===1?mirror.total:mirror.total-REPS;
   const tip=n===0?'הישאר בעמידת מוצא עד שהפס יתמלא.':
-    n===3?(mirror.persisted?'עשר חבטות נשמרו. בשחזור תראה חבטה מייצגת מכל צד.':'הפרופיל פעיל עד לסגירת הדף.'):
-    mirror.returning?'נקלטה חבטה. חזור לעמידת המוצא והמתן רגע.':
+    n===3?(mirror.persisted?'כל עשר החזרות נשמרו. אפשר לראות אותן מאחור בהילוך איטי.':'הפרופיל פעיל עד לסגירת הדף.'):
+    mirror.returning?(mirror.hold?'הישאר יציב · '+Math.round(100*mirror.hold)+'%':'חזור עם שתי הידיים והכתפיים לעמדת המוצא.'):
+    !mirror.armed?(mirror.retry?'התנועה נקטעה. התייצב שוב לעוד ניסיון.':'המתן בעמדת המוצא עד לסימן הירוק.'):
     mirror.retry?'התנועה לא הושלמה. נסה שוב בתנופה רצופה.':
-    mirror.finish?'השלם את התנועה':mirror.peak?'הנף עכשיו לרוחב הגוף':'קח את המחבט לצד '+dir+' והנף לרוחב הגוף.';
+    mirror.peak?'הנף עכשיו לרוחב הגוף':'קח את המחבט לצד '+dir+' והנף לרוחב הגוף.';
   byId('labStage').textContent=watching?'צפייה חוזרת':!n?'התייצבות · '+Math.round(mirror.stance*100)+'%':
     'נקלטו '+mirror.total+' מתוך '+2*REPS+' חבטות';
-  byId('labTitle').textContent=watching?'שחזור הדמות':stage+(n===1||n===2?' · '+count+' מתוך '+REPS:'');
+  const phase=presented?.side;
+  byId('labTitle').style.color=!watching&&mirror.armed&&!mirror.returning?'#d9fc74':'#fff';
+  byId('labTitle').textContent=watching?(['עמידת מוצא','בקהנד','פורהנד'][phase??0]+' · מבט מאחור'):stage+(n===1||n===2?' · '+count+' מתוך '+REPS:'');
   byId('labMeter').max=n?2*REPS:1;
   byId('labMeter').value=n?mirror.total:mirror.stance;
   drawPaths();
   const weak=ok&&[11,12,23,24,profile.last.hand==='R'?16:15].some(i=>(profile.last.confidence?.[i]??1)<.45);
-  byId('labHint').textContent=watching?'הדמות משחזרת את שלוש התנועות ששמרת.':(!ok||weak)?'ודא שהכתפיים, המותניים ויד המחבט בתמונה.':tip;
-  byId('latency').textContent=watching?'חזרה אוטומטית למעקב חי':ok?'גיל דגימת התנועה '+Math.max(0,Math.round(now-profile.last.t-clock.screen))+' אלפיות שנייה':'מחפש את הגוף';
-  byId('eraseMotion').hidden=byId('watch').hidden=!mirror.saved;
-  byId('watch').textContent=watching?'חזרה לשידור חי':n===3?'שחזור התנועות':'שחזור קודם';
-  const cue=n*100+mirror.total;
+  byId('labHint').textContent=watching?'צפייה בהילוך איטי, כולל החזרה לעמידה.':(!ok||weak)?'ודא שהכתפיים, המותניים ויד המחבט בתמונה.':tip;
+  byId('latency').textContent=watching?(presented?.index?'חזרה '+presented.index:'תחילת השחזור'):ok?(tracker.lastMeasure?.rim?'מסגרת זוהתה':'הערכה לפי היד')+' · '+Math.max(0,Math.round(now-profile.last.t-clock.screen))+' אלפיות שנייה':'מחפש את הגוף';
+  byId('eraseMotion').hidden=!mirror.saved;
+  byId('watch').hidden=!mirror.total&&!mirror.saved;
+  byId('watch').textContent=watching?'חזרה לשידור חי':mirror.total?'שחזור מאחור':'שחזור קודם';
+  const cue=n*1000+mirror.total*10+(mirror.returning?2:mirror.armed?1:0);
   if(ok&&!watching&&spoken!==cue){
     spoken=cue;
-    coachSay(n===0||n===3?stage+'. '+tip:count===0?stage+'. חמש חזרות. חזור לעמדת המוצא והכן מחבט לצד '+dir:count+' מתוך חמש. חזור לעמדת המוצא');
+    coachSay(n===0||n===3?stage+'. '+tip:mirror.returning?'חזור לעמדת המוצא':
+      mirror.armed?stage+'. לצד '+dir:count===0?stage+'. המתן בעמדת המוצא':count+' מתוך חמש');
   }
 }
 byId('learn').onclick=async()=>{
@@ -3955,10 +3982,10 @@ function loop(now) {
   if(tracker.visible && performance.now()-tracker.lastSeen>(profile.ready?300:1550)){tracker.visible=false;profile.gap();}
   if(game.cameraExpected&&!game.paused&&!liveTrack()&&game.mode==='training'&&incoming()&&profile.ready)repeatFeed();
   const ageMs=liveTrack()?performance.now()-profile.last.t-clock.screen:0;
-  presented=liveTrack()?(mirror.follow(profile.last,lastBody,ageMs,physics)??presentPose(profile.last,ageMs,physics)):null;
+  presented=game.mode==='learn'&&liveTrack()?profile.last:liveTrack()?(mirror.follow(profile.last,lastBody,ageMs,physics)??presentPose(profile.last,ageMs,physics)):null;
   if(game.mode==='learn'&&!game.paused){
     if(review!==null){
-      const frame=mirror.replay(Math.max(0,now-review),THREE.Vector3,physics,smoothP);
+      const frame=mirror.replay(Math.max(0,now-review)*.55,THREE.Vector3,physics,smoothP);
       if(frame)presented=frame;else review=null;
     }
     if(now-labRefresh>=120){labRefresh=now;updateLab(now);}
@@ -4217,7 +4244,7 @@ function loop(now) {
     camLook.y=camPos.y-(camPos.z+3)*(.184*4.56/follow);
   }
   if(game.mode==='learn'){
-    const distance=Math.max(3.35,2.65/camera.aspect);
+    const distance=Math.max(2.95,2.82/camera.aspect);
     camPos.set(smoothP.x,1.23,smoothP.z+distance);
     camLook.set(smoothP.x,camera.aspect<1?.52:1,smoothP.z);
   }

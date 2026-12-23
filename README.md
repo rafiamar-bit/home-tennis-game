@@ -1,19 +1,19 @@
 <!-- README.md -->
 <div dir="rtl" align="right">
 
-<h1>טניס בבית <bdi>Home Tennis Motion 2.8.1</bdi></h1>
+<h1>טניס בבית <bdi>Home Tennis Motion 2.8.2</bdi></h1>
 
 <p>משחק טניס עם מעקב אחר הגוף והמחבט בעזרת מצלמה, אימון מודרך ומשחק מול יריב. אפשר לשקף את הטלפון לטלוויזיה.</p>
 
-<p><b>לימוד תנועה.</b> <a href="https://rafiamar-bit.github.io/home-tennis-game/?learn=1">פתחו את מצב הלימוד</a> ואשרו מצלמה. עמדו בתנוחת מוצא למשך שתיים וחצי שניות. בצעו חמש חבטות בקהנד וחמש חבטות פורהנד. חזרו לעמדת המוצא בין החבטות. הגרף מציג את מסלולי היד שנקלטו. הדמות משחזרת חבטה מייצגת מכל צד ומשתמשת בכל הדוגמאות להתאמת התנועה. המצלמה והדמות מוצגות יחד. אפשר לצפות בשחזור ולעבור לאימון. דגימות השלד וכיוון המחבט נשמרות במכשיר וניתנות למחיקה. בהתאמה לתנופה שלמדנו, התצוגה מקדימה מעט את התנועה. המגע מחושב לפי המדידות בלבד.</p>
+<p><b>לימוד תנועה.</b> <a href="https://rafiamar-bit.github.io/home-tennis-game/?learn=1">פתחו את מצב הלימוד</a> ואשרו מצלמה. עמדו בתנוחת מוצא למשך שתיים וחצי שניות. בצעו חמש חבטות בקהנד וחמש חבטות פורהנד. חזרו לעמדת המוצא בין החבטות. הגרף מציג את מסלולי היד שנקלטו. הספירה מתעדכנת רק אחרי חזרה יציבה של שתי הידיים והכתפיים לעמדת המוצא. המתינו לאישור לפני ההנפה הבאה. אפשר לצפות בכל החזרות מאחור בהילוך איטי. בתנועה מהירה סימון מקווקו מציין הערכה לפי היד והאמה. המצלמה והדמות מוצגות יחד. אפשר לצפות בשחזור ולעבור לאימון. דגימות השלד וכיוון המחבט נשמרות במכשיר וניתנות למחיקה. בהתאמה לתנופה שלמדנו, התצוגה מקדימה מעט את התנועה. המגע מחושב לפי המדידות בלבד.</p>
 <p><b>איך מתחילים.</b> בחרו בהתחל אימון עם מצלמה והקלטה או באימון ללא הקלטה. לאחר אישור המצלמה, עמידה נוחה קובעת את נקודת המוצא. בכדורי החימום מופיע הסבר לאיזה צד להתכונן. כשהסימון בראש המסך הופך לירוק ומופיע להניף עכשיו, התחילו את התנועה קדימה. בתפריט אפשר לבחור עדשה, יד ומבט מאחור.</p>
 <p><b>סיוע בחבטה.</b> המשחק בודק תחילה מגע בין הכדור למחבט. כשעומק התנועה אינו ברור, הסיוע יכול לזהות גם תנופת יד קרובה לכדור לפי הכיוון, הטווח והתזמון. המשוב מציין מתי הופעל סיוע. אפשר לכבות אותו בתפריט. ללא מצלמה אפשר לחבוט במקש הרווח או בלחיצה או גרירה על המגרש.</p>
 <p><b>צפייה ושליחה.</b> במצב הקלטה עם מצלמה מקומית נשמר במכשיר סרטון ללא קול לכל כדור, כולל החטאות. לצד הסרטון נשמרים מסלול הכדור, תנועת המחבט, פרקי זמן שבהם המעקב נקטע והסיבה המשוערת לתוצאה. באובדן מצלמה, בהיעדר תמיכה בהקלטה או בחיבור למצלמה מרוחקת ייתכן שיישמרו נתונים בלבד. לשמירה על פרטיות, אפשר לעצור את ההקלטה בתפריט ולמחוק אימון במסך הניסיונות.</p>
 <p>באנדרואיד בחרו בניסיונות ומייל ובכפתור הכנת מייל. ודאו שהנמען נכון ואשרו את השליחה באפליקציית המייל. בגרסה הציבורית מזינים את כתובת היעד בפעם הראשונה. אימון ארוך מחולק למספר הודעות. כפתור החלק הבא עובר לקבוצת הקבצים הבאה. בדפדפן אפשר לשתף או להוריד את הקבצים. המשחק אינו מעלה סרטונים לשרת. ההקלטות נשארות במכשיר גם אחרי השיתוף, כל עוד יש מקום והאחסון המקומי נשמר.</p>
-<p><b>אנדרואיד.</b> גרסת Motion 2.8.1 כוללת לימוד תנועה ומעדכנת את Motion 2.5.1. אם מותקנת גרסה עם מזהה אחר, שתי האפליקציות יישארו זו לצד זו עם אחסון נפרד.</p>
+<p><b>אנדרואיד.</b> גרסת Motion 2.8.2 כוללת לימוד תנועה ומעדכנת את Motion 2.5.1. אם מותקנת גרסה עם מזהה אחר, שתי האפליקציות יישארו זו לצד זו עם אחסון נפרד.</p>
 <ul dir="rtl">
 <li><a href="https://rafiamar-bit.github.io/home-tennis-game/">פתיחת המשחק בדפדפן</a></li>
-<li><a href="https://github.com/rafiamar-bit/home-tennis-game/raw/refs/heads/main/HomeTennis-Motion.apk">הורדת Motion 2.8.1 לאנדרואיד עם לימוד תנועה</a></li>
+<li><a href="https://github.com/rafiamar-bit/home-tennis-game/raw/refs/heads/main/HomeTennis-Motion.apk">הורדת Motion 2.8.2 לאנדרואיד עם לימוד תנועה</a></li>
 <li><a href="https://github.com/rafiamar-bit/home-tennis-game/raw/refs/heads/main/HomeTennis.apk">הורדת גרסה 2.7.2 לאנדרואיד</a> למכשירים עם Android 8 ומעלה וגרסה עדכנית של Android System WebView. המשחק מבקש הרשאת מצלמה בלבד.</li>
 <li><a href="HomeTennis-Demo.mp4">סרטון הדגמה מהגרסה הקודמת</a> עם חבטות מדומות וצלילי המשחק.</li>
 <li>במחשב אפשר להפעיל את <bdi>start.bat</bdi> כשמותקן Python או Node.js. לחלופין אפשר להפעיל שרת מקומי מתיקיית הפרויקט. המצלמה דורשת חיבור מאובטח או כתובת מקומית.</li>
@@ -34,7 +34,7 @@ The editable scene and game logic live in `src/tennis.html`. The bundler include
 
 ## Android
 
-The 2.8.1 Android build is HomeTennis-Motion.apk (com.rafiamar.hometennis.motion). Verify it with `sha256sum -c HomeTennis-Motion.apk.sha256`. HomeTennis.apk remains the separate 2.7.2 release. The game uses a hardware-accelerated WebView. The offline package includes the web assets in `android/assets.txt`.
+The 2.8.2 Android build is HomeTennis-Motion.apk (com.rafiamar.hometennis.motion). Verify it with `sha256sum -c HomeTennis-Motion.apk.sha256`. HomeTennis.apk remains the separate 2.7.2 release. The game uses a hardware-accelerated WebView. The offline package includes the web assets in `android/assets.txt`.
 
 For a local build, set ANDROID_HOME to an Android SDK with platform 35 and build tools 35.0.0. With JDK 17 and Python 3 installed, run `bash makeapk.sh` on Linux. The result is in `build/HomeTennis.apk`. Local builds generate a separate signing identity in `.signing/` and cannot update a package signed by a different key. Never publish signing credentials.
 

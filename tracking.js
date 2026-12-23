@@ -255,8 +255,8 @@ globalThis.makeTennisTracking = function makeTennisTracking(THREE, physics) {
       if(consecutive){
         const k=clamp(1-Math.exp(-dt*(18+this.armSpeed*12)),.28,.94);
         normal.lerp(prev.f.n,1-k).normalize();
-        if(shaft.dot(prev.f.axis)<-.3 && this.armSpeed<1.4)shaft.copy(prev.f.axis);
-        shaft.lerp(prev.f.axis,1-k).normalize();
+        if(!m.rim&&shaft.dot(prev.f.axis)<-.3&&this.armSpeed<1.4)shaft.copy(prev.f.axis);
+        shaft.lerp(prev.f.axis,m.rim&&m.rim.score>.65?Math.min(.045,1-k):1-k).normalize();
       }
       if(consecutive&&this.armSpeed<1.6)wr.lerp(prev.wr,.38*(1-this.armSpeed/1.6));
       const grip=wr.clone().add(new V(this.x,this.hipHeight,this.z-.20));
@@ -302,5 +302,14 @@ globalThis.makeTennisTracking = function makeTennisTracking(THREE, physics) {
           && (m.rim.rot===undefined||Number.isFinite(m.rim.rot))
           && m.rim.score>=0&&m.rim.score<=1.01&&m.rim.ratio>0&&m.rim.ratio<=1.1&&m.rim.x>=0&&m.rim.x<=1&&m.rim.y>=0&&m.rim.y<=1);
   }
-  return {Clock,Profile,findRim,valid,direction};
+  // Retain the measured shaft-to-forearm angle only while the observation
+  // is recent. A rapid turn must not leave a stationary rim in mid-air.
+  function carryRim(held,arm,wr,now){
+    const age=now-held.time,travel=held.wr.distanceTo(wr);
+    if(age<0||age>210||travel>.58)return null;
+    const turn=Math.atan2(Math.sin(arm-held.arm),Math.cos(arm-held.arm));
+    if(Math.abs(turn)>1.7)return null;
+    return {theta:held.theta+turn,weight:.9*Math.exp(-age/135-travel*2)};
+  }
+  return {Clock,Profile,findRim,valid,direction,carryRim};
 };

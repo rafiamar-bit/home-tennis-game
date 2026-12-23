@@ -16,14 +16,15 @@ for(const side of [1,-1])test('learn, play and anticipate the matching arm only 
   for(let i=0;i<34;i++)take(0);
   assert.equal(m.step,1);
   for(const sign of [-1,1])for(let rep=0;rep<5;rep++){
-    for(let i=0;i<12;i++)take(0);
+    for(let i=0;i<40;i++)take(0);
     for(const x of [0,.25,.48,.32,.12,-.19,-.22,-.22,-.2,-.1,0,0,0,0,0])take(x*sign);
+    for(let i=0;i<13;i++)take(0);
     assert.equal(m.total,(sign<0?0:5)+rep+1);
   }
   assert.equal(m.saved.examples.back.length,5);assert.equal(m.saved.examples.fore.length,5);
   assert.equal(m.step,3);assert.ok(validProfile(m.saved));
   assert.equal(m.replay(0,V,physics,{x:0,z:12}).joints.length,33);
-  assert.equal(m.replay(30000,V,physics,{x:0,z:12}),null);
+  assert.equal(m.replay(130000,V,physics,{x:0,z:12}),null);
   const p=pose(100,.32*side,hand),prev=pose(0,.48*side,hand);
   const next=m.follow(p,prev,120,physics);
   assert.ok(next&&next.wr.x*side<.32);
@@ -52,4 +53,36 @@ test('apparent diameter increases from baseline through the bounce to contact',a
     for(let i=300;i>12;i--)assert.ok(px((i-1)/10)>px(i/10));
     assert.ok(px(1.45)>px(25)*4&&px(5)>px(25)*2);
   }
+});
+
+test('wait for shoulders and both hands to recover before counting once',async()=>{
+  const {Mirror}=await import('../src/mirror.mjs');
+  const m=new Mirror();
+  let t=0;
+  function take(x,joint){
+    const p=pose(t+=100,x);
+    if(joint)p.joints[joint].x=.31;
+    m.sample(p,.95);
+  }
+  for(let i=0;i<45;i++)take(0);
+  for(const x of [-.25,-.49,-.28,.12,.28])take(x);
+  for(let i=0;i<12;i++)take(.28);
+  for(const j of [11,15])for(let i=0;i<14;i++)take(0,j);
+  assert.equal(m.total,0);
+  for(let i=0;i<12;i++)take(0);
+  assert.equal(m.total,1);
+  for(let i=0;i<30;i++)take(0);
+  assert.equal(m.total,1);
+});
+
+test('blurred racket follows forearm rotation with limited confidence and lifetime',()=>{
+  require('../tracking.js');
+  const {carryRim}=makeTennisTracking(T,physics);
+  const held={time:0,arm:0,theta:.4,wr:new V()};
+  const fast=carryRim(held,.7,new V(.32,0,0),45);
+  assert.ok(Math.abs(fast.theta-1.1)<1e-6);
+  assert.ok(fast.weight<carryRim(held,0,new V(),10).weight);
+  assert.equal(carryRim(held,.7,new V(),211),null);
+  assert.equal(carryRim(held,.7,new V(.6,0,0),35),null);
+  assert.equal(carryRim(held,2,new V(),45),null);
 });
