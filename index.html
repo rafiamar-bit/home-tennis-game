@@ -166,6 +166,8 @@ body:not(.focus) #recLamp{display:none}
 .learning.focus :is(#score,#cue,#live,#banner,#recLamp,#stats){display:none!important}
 .learning.focus #camwrap:not([hidden]){width:min(29vw,420px);bottom:3vh;left:2vw}
 body.learning.focus #camview{max-height:68dvh}
+#paths{width:100%;height:clamp(30px,7vh,64px);border-radius:8px;background:#02142188;margin-top:6px}
+#lab{max-height:83dvh;overflow:auto}
 #lab b,#lab small{color:#d9fc74}
 #lab h2{font-size:clamp(18px,2.1vw,28px);margin:6px 0}
 #lab p{font-size:15px;line-height:1.45;margin:6px 0 10px}
@@ -195,14 +197,15 @@ body.learning.focus #camview{max-height:68dvh}
   <div class="row"><button class="primary" id="meAgain">משחק חדש</button><button id="meClose">סגירה</button></div>
 </section>
 <aside id="lab" class="panel">
- <b id="labStage"></b><progress max="3" value="0" id="labMeter"></progress>
+ <b id="labStage"></b><progress max="3" value="0" id="labMeter" aria-label="התקדמות הלימוד"></progress>
+ <canvas id="paths" width="520" height="104" aria-label="מסלולי היד בחזרות שנקלטו" hidden></canvas>
  <h2 id="labTitle" aria-live="polite"></h2><p id="labHint"></p><small id="latency"></small>
  <div class="row"><button id="watch">שחזור התנועות</button><button class="primary" id="practiceNow">מעבר לאימון</button></div>
  <div class="row"><button id="again">לימוד מחדש</button><button id="eraseMotion">מחיקת פרופיל</button></div>
 </aside>
 <section id="controls" class="panel">
   <button id="menuClose" type="button" aria-label="סגירה" title="סגירה">✕</button>
-  <div class="overline" dir="ltr"><i></i> HOME TENNIS &nbsp; / &nbsp; 2.8.0</div>
+  <div class="overline" dir="ltr"><i></i> HOME TENNIS &nbsp; / &nbsp; 2.8.1</div>
   <h1>עולים למגרש</h1>
   <p id="intro">כשהסימון הופך לירוק, הנף את המחבט קדימה. בעשרת כדורי החימום המשחק מתאים את התזמון לתנועה שלך.</p>
   <button id="learn">לימוד תנועה אישי</button>
@@ -291,4 +294,4 @@ body.learning.focus #camview{max-height:68dvh}
 </div>
 <video id="cam" playsinline muted style="display:none"></video>
 
-<script type="module" src="./game.js?v=2.8.0"></script></body></html>
+<script type="module" src="./game.js?v=2.8.1"></script></body></html>

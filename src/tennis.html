@@ -166,6 +166,8 @@ body:not(.focus) #recLamp{display:none}
 .learning.focus :is(#score,#cue,#live,#banner,#recLamp,#stats){display:none!important}
 .learning.focus #camwrap:not([hidden]){width:min(29vw,420px);bottom:3vh;left:2vw}
 body.learning.focus #camview{max-height:68dvh}
+#paths{width:100%;height:clamp(30px,7vh,64px);border-radius:8px;background:#02142188;margin-top:6px}
+#lab{max-height:83dvh;overflow:auto}
 #lab b,#lab small{color:#d9fc74}
 #lab h2{font-size:clamp(18px,2.1vw,28px);margin:6px 0}
 #lab p{font-size:15px;line-height:1.45;margin:6px 0 10px}
@@ -198,14 +200,15 @@ body.learning.focus #camview{max-height:68dvh}
   <div class="row"><button class="primary" id="meAgain">משחק חדש</button><button id="meClose">סגירה</button></div>
 </section>
 <aside id="lab" class="panel">
- <b id="labStage"></b><progress max="3" value="0" id="labMeter"></progress>
+ <b id="labStage"></b><progress max="3" value="0" id="labMeter" aria-label="התקדמות הלימוד"></progress>
+ <canvas id="paths" width="520" height="104" aria-label="מסלולי היד בחזרות שנקלטו" hidden></canvas>
  <h2 id="labTitle" aria-live="polite"></h2><p id="labHint"></p><small id="latency"></small>
  <div class="row"><button id="watch">שחזור התנועות</button><button class="primary" id="practiceNow">מעבר לאימון</button></div>
  <div class="row"><button id="again">לימוד מחדש</button><button id="eraseMotion">מחיקת פרופיל</button></div>
 </aside>
 <section id="controls" class="panel">
   <button id="menuClose" type="button" aria-label="סגירה" title="סגירה">✕</button>
-  <div class="overline" dir="ltr"><i></i> HOME TENNIS &nbsp; / &nbsp; 2.8.0</div>
+  <div class="overline" dir="ltr"><i></i> HOME TENNIS &nbsp; / &nbsp; 2.8.1</div>
   <h1>עולים למגרש</h1>
   <p id="intro">כשהסימון הופך לירוק, הנף את המחבט קדימה. בעשרת כדורי החימום המשחק מתאים את התזמון לתנועה שלך.</p>
   <button id="learn">לימוד תנועה אישי</button>
@@ -341,7 +344,8 @@ const clock=new motion.Clock(), profile=new motion.Profile();
 const {stepBall}=physics;
 const timing=new Timing(), reach=new Reach();
 const output={external:false,refresh:60,route:'unknown',saved:new Map()};
-import {Mirror} from './src/mirror.mjs';
+import {Mirror,REPS} from './src/mirror.mjs';
+import {ballDiameter} from './src/playback.mjs';
 const mirror=new Mirror();
 let lastBody=null,review=null,spoken=-1,oldView=null,labRefresh=-Infinity;
 let presented=null, pendingPairs=[];
@@ -567,7 +571,7 @@ function softwareView(canvas){
     if(me.root.visible)athlete(me);
     if(ghost.visible)racket(ghost,true);
     if(ball.active&&ball.p.z<camera.position.z-.05){
-      const p=P(ball.p),r=clamp(h*.032/Math.max(.1,camera.position.z-ball.p.z),3.8,50);
+      const p=P(ballMesh.position),r=visualDiameter/2;
       oval(P(ball.p.x,0,ball.p.z),r*1.25,'#04172e88',r*.4);
       oval(p,r+.85,'#657521');oval(p,r,'#e4ff31');oval([p[0]-r*.27,p[1]-r*.32],r*.42,'#fbff9e');
     }
@@ -2267,23 +2271,24 @@ ballMesh.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(se
 const marker=new THREE.Mesh(new THREE.RingGeometry(.38,.46,48),new THREE.MeshBasicMaterial({color:0xd5ff75,transparent:true,opacity:.9,depthWrite:false}));
 marker.rotation.x=-Math.PI/2;marker.position.y=.026;scene.add(marker);
 const unit=new THREE.Vector3();
-let shoeAt=0;
+let shoeAt=0,visualDiameter=0;
+const ballEye=new THREE.Vector3();
 function renderCourt(dt){
   marker.visible=goal.visible;
   if(marker.visible){marker.position.set(goal.position.x,.026,goal.position.z);marker.scale.setScalar(1+.08*Math.sin(game.time*4));}
   if(ball.active){
     const s=ball.w.length();
     if(s>.01)ballMesh.rotateOnWorldAxis(unit.copy(ball.w).normalize(),s*dt);
-    // Preserve readability in the distance without inflating collision geometry.
-    // True size within 12 m, at most 2x when far, so the ball visibly grows as it comes at you.
-    const dist=ball.p.distanceTo(camera.position);
-    const px=BALL.R*2/(2*dist*Math.tan(camera.fov*Math.PI/360))*innerHeight;
-    const size=Math.max(clamp(dist/12,1,2),clamp(innerHeight*.009,5.5,11)/Math.max(px,1e-3));
-    ballMesh.scale.setScalar(size);
+    camera.updateMatrixWorld();
+    const depth=Math.max(.08,-ballEye.copy(ballMesh.position).applyMatrix4(camera.matrixWorldInverse).z);
+    const projection=camera.projectionMatrix.elements[5];
+    visualDiameter=ballDiameter(depth,innerHeight,projection,BALL.R);
+    ballMesh.scale.setScalar(visualDiameter*depth/(BALL.R*innerHeight*projection));
     const age=lastImpact?game.time-lastImpact.at:9;
     ballMesh.material.emissiveIntensity=age<.05?1.1:.55;
     trail.material.opacity=clamp((ball.v.length()-6)*.023,0,.32);
   }
+  if(!ball.active)ballMesh.scale.setScalar(1);
   const elapsed=game.time-(bounceMark.userData.start??-1);
   bounceMark.visible=elapsed<.55;
   if(bounceMark.visible){bounceMark.scale.setScalar(.45+elapsed*2.3);bounceMark.material.opacity=.82*(1-elapsed/.55);}
@@ -2572,7 +2577,7 @@ function sightline(){
   if(!ball.active||ballMesh.position.z>=camera.position.z-.05)return;
   screenPoint.copy(ballMesh.position).project(camera);
   const z=camera.position.z-ballMesh.position.z;
-  const radius=BALL.R*ballMesh.scale.x*innerHeight*camera.projectionMatrix.elements[5]/(2*z);
+  const radius=visualDiameter/2;
   ballEdge.scale.setScalar(1+clamp(1.05/Math.max(radius,1),.025,.24));
   if(onCourt&&!panel.hidden){
     const x=(screenPoint.x+1)/2,y=(1-screenPoint.y)/2;
@@ -3633,22 +3638,52 @@ function umpire(text) {
 /* =========================================================
    9. כפתורים
    ========================================================= */
+function drawPaths(){
+  const canvas=byId('paths'),ctx=canvas.getContext('2d');
+  const clips=mirror.draft.examples,side=mirror.step===1?'back':'fore';
+  canvas.hidden=!mirror.step||review!==null;
+  if(canvas.hidden)return;
+  ctx.clearRect(0,0,520,104);
+  ctx.lineWidth=1;ctx.strokeStyle='#ffffff40';
+  ctx.beginPath();ctx.moveTo(260,0);ctx.lineTo(260,104);ctx.stroke();
+  const lines=[...clips[side]];
+  if(mirror.step<3&&mirror.peak&&mirror.buf.length>1)lines.push(mirror.buf);
+  lines.forEach((a,i)=>{
+    const latest=i===lines.length-1;
+    ctx.lineWidth=latest?5:3;ctx.strokeStyle=latest?'#d9fc74':'#79e5ff99';
+    ctx.beginPath();
+    for(const q of a)ctx.lineTo(260+q.w[0]*270,78-q.w[1]*86);
+    ctx.stroke();
+    const w=a.at(-1).w;
+    ctx.beginPath();ctx.arc(260+w[0]*270,78-w[1]*86,5,0,7);ctx.fillStyle=ctx.strokeStyle;ctx.fill();
+  });
+}
 function updateLab(now){
   const n=mirror.step,watching=review!==null,ok=liveTrack();
   const stage=['עמידת מוצא','בקהנד','פורהנד','התנועות נלמדו'][n];
   const dir=(mirror.draft.hand==='L')===(n===1)?'ימין':'שמאל';
-  const tip=n===0?'עמוד מול המצלמה עם המחבט והישאר יציב לשנייה.':
-    n===3?(mirror.persisted?'הפרופיל נשמר במכשיר. אפשר להמשיך לנוע מול הדמות.':'הפרופיל פעיל עד לסגירת הדף.'):
+  const count=n===1?mirror.total:mirror.total-REPS;
+  const tip=n===0?'הישאר בעמידת מוצא עד שהפס יתמלא.':
+    n===3?(mirror.persisted?'עשר חבטות נשמרו. בשחזור תראה חבטה מייצגת מכל צד.':'הפרופיל פעיל עד לסגירת הדף.'):
+    mirror.returning?'נקלטה חבטה. חזור לעמידת המוצא והמתן רגע.':
+    mirror.retry?'התנועה לא הושלמה. נסה שוב בתנופה רצופה.':
     mirror.finish?'השלם את התנועה':mirror.peak?'הנף עכשיו לרוחב הגוף':'קח את המחבט לצד '+dir+' והנף לרוחב הגוף.';
-  byId('labStage').textContent=watching?'צפייה חוזרת':n===3?'לימוד תנועה · הושלם':'לימוד תנועה · '+(n+1)+' מתוך 3';
-  byId('labTitle').textContent=watching?'שחזור הדמות':stage;
-  byId('labMeter').value=n;
+  byId('labStage').textContent=watching?'צפייה חוזרת':!n?'התייצבות · '+Math.round(mirror.stance*100)+'%':
+    'נקלטו '+mirror.total+' מתוך '+2*REPS+' חבטות';
+  byId('labTitle').textContent=watching?'שחזור הדמות':stage+(n===1||n===2?' · '+count+' מתוך '+REPS:'');
+  byId('labMeter').max=n?2*REPS:1;
+  byId('labMeter').value=n?mirror.total:mirror.stance;
+  drawPaths();
   const weak=ok&&[11,12,23,24,profile.last.hand==='R'?16:15].some(i=>(profile.last.confidence?.[i]??1)<.45);
   byId('labHint').textContent=watching?'הדמות משחזרת את שלוש התנועות ששמרת.':(!ok||weak)?'ודא שהכתפיים, המותניים ויד המחבט בתמונה.':tip;
   byId('latency').textContent=watching?'חזרה אוטומטית למעקב חי':ok?'גיל דגימת התנועה '+Math.max(0,Math.round(now-profile.last.t-clock.screen))+' אלפיות שנייה':'מחפש את הגוף';
   byId('eraseMotion').hidden=byId('watch').hidden=!mirror.saved;
-  byId('watch').textContent=watching?'חזרה לשידור חי':'שחזור התנועות';
-  if(ok&&!watching&&spoken!==n){spoken=n;coachSay(stage+'. '+tip);}
+  byId('watch').textContent=watching?'חזרה לשידור חי':n===3?'שחזור התנועות':'שחזור קודם';
+  const cue=n*100+mirror.total;
+  if(ok&&!watching&&spoken!==cue){
+    spoken=cue;
+    coachSay(n===0||n===3?stage+'. '+tip:count===0?stage+'. חמש חזרות. חזור לעמדת המוצא והכן מחבט לצד '+dir:count+' מתוך חמש. חזור לעמדת המוצא');
+  }
 }
 byId('learn').onclick=async()=>{
   if(tracker.busy)return;
@@ -4282,7 +4317,7 @@ if(APK){
 }
 if(ROLE==='display'&&params.has('learn')){
   byId('controls').querySelector('h1').textContent='לימוד תנועה';
-  byId('intro').textContent='עמידת מוצא, בקהנד ופורהנד. דגימות התנועה נשמרות במכשיר ללא וידאו.';
+  byId('intro').textContent='עמידת מוצא, חמש חבטות בקהנד וחמש פורהנד. דגימות התנועה נשמרות במכשיר ללא וידאו.';
   byId('quick').classList.remove('primary');byId('learn').classList.add('primary');
   byId('learn').textContent='הפעל מצלמה ללימוד תנועה';
 }else if(ROLE==='display'&&params.has('demo'))byId('demo').click();

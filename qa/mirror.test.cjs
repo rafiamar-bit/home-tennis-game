@@ -13,11 +13,14 @@ for(const side of [1,-1])test('learn, play and anticipate the matching arm only 
   const m=new Mirror(),hand=side===1?'R':'L';
   let t=0;
   function take(x){m.sample(pose(t+=100,x*side,hand),.95);}
-  for(let i=0;i<14;i++)take(0);
+  for(let i=0;i<34;i++)take(0);
   assert.equal(m.step,1);
-  for(const sign of [-1,1]){
+  for(const sign of [-1,1])for(let rep=0;rep<5;rep++){
+    for(let i=0;i<12;i++)take(0);
     for(const x of [0,.25,.48,.32,.12,-.19,-.22,-.22,-.2,-.1,0,0,0,0,0])take(x*sign);
+    assert.equal(m.total,(sign<0?0:5)+rep+1);
   }
+  assert.equal(m.saved.examples.back.length,5);assert.equal(m.saved.examples.fore.length,5);
   assert.equal(m.step,3);assert.ok(validProfile(m.saved));
   assert.equal(m.replay(0,V,physics,{x:0,z:12}).joints.length,33);
   assert.equal(m.replay(30000,V,physics,{x:0,z:12}),null);
@@ -40,4 +43,13 @@ test('stationary player, occlusion and hand changes cannot complete a swing',asy
  for(let i=0;i<40;i++)m.sample(pose(i*90,0),1);
  m.sample(pose(3600,-.5),1);m.sample(null);m.sample(pose(3800,.2),1);
  assert.equal(m.step,1);m.sample(pose(3900,.2,'L'),1);assert.equal(m.step,0);
+});
+
+test('apparent diameter increases from baseline through the bounce to contact',async()=>{
+  const {ballDiameter}=await import('../src/playback.mjs');
+  for(const h of [360,720,1080,2160])for(const projection of [.73,1.84]){
+    const px=z=>ballDiameter(z,h,projection,.0335);
+    for(let i=300;i>12;i--)assert.ok(px((i-1)/10)>px(i/10));
+    assert.ok(px(1.45)>px(25)*4&&px(5)>px(25)*2);
+  }
 });

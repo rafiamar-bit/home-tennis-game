@@ -103,3 +103,13 @@ export function advance(ball,seconds,dt,step,event,active){
   }
   return total-remaining;
 }
+
+// Screen diameter in CSS pixels. Retain the perspective term at every
+// distance. A softer inverse-depth term makes the far end readable without
+// the constant-size plateau of a minimum pixel radius.
+export function ballDiameter(depth,height,projection,radius){
+  const z=Math.max(.08,depth);
+  const natural=height*projection*radius/z;
+  const far=clamp(height*.007,4.8,11)*Math.pow(25/z,.53);
+  return Math.hypot(natural,far);
+}
