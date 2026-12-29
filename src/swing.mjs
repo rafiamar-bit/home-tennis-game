@@ -157,7 +157,12 @@ export function assistedFace(s,at,physics,motion,radius){
   const hit={...physics.separation(at.p,f),p:at.p.clone(),face:f};
   const velocity=v.clone().set(clamp(v.x*1.35,-8,8),clamp(2+1.28*v.y,-8,15),
     -clamp(7.6+1.03*speed+.36*s.forward,8,23));
-  if(wrist)velocity.y=clamp(3.3+1.15*v.y,.6,8);
+  if(wrist){
+    // Depth is weak on a single camera. Compress large speed spikes in
+    // wrist-only estimates, leaving measured string contacts untouched.
+    velocity.z=-clamp(7.6+1.03*Math.min(speed,3)+.56*Math.max(0,speed-3)+.28*s.forward,8,22);
+    velocity.y=clamp(3.3+1.15*v.y,.6,8);
+  }
   return {velocity,hit};
 }
 

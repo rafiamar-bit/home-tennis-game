@@ -75,3 +75,21 @@ test('bounded local diagnostics distinguish camera, rendering, network and wall 
   assert.ok(m.displayEstimate(true)>m.displayEstimate(false));
   assert.equal(m.history.length,60);
 });
+test('cue learns independently and rejects distant swings',async()=>{
+ const c=new (await api).SwingCue();
+ for(const e of [-80,-60,520])c.observe('R',.295,e);
+ assert.ok(Math.abs(c.lead('R')-.26)<1e-6);assert.equal(c.lead('L'),.295);
+ c.reset();assert.equal(c.lead('R'),.295);
+});
+test('turning grip keeps head radius',async()=>{
+ const d=physics.rim.offset;
+ const f=v=>physics.frame(v.clone().multiplyScalar(d),v,new V(0,0,-1));
+ const mid=(await api).swingFrame(f(new V(1,0,0)),f(new V(0,1,0)),.5,physics);
+ assert.ok(Math.abs(mid.center.length()-d)<1e-6);
+});
+test('camera prediction is bounded and expires',async()=>{
+ const p={...pose(0,0,1),previousFace:pose(-.2,0,0).f,joints:[],continuous:true,coherent:true,delta:.09,velocity:new V(4,0,0)};
+ const {presentPose}=await api;
+ assert.ok(Math.abs(presentPose(p,145,physics).f.center.x-.115)<1e-6);
+ assert.equal(p.f.center.x,0);assert.equal(presentPose(p,196,physics),p);
+});

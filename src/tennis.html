@@ -209,9 +209,10 @@ body.learning.focus #camview{max-height:68dvh}
 </aside>
 <section id="controls" class="panel">
   <button id="menuClose" type="button" aria-label="סגירה" title="סגירה">✕</button>
-  <div class="overline" dir="ltr"><i></i> HOME TENNIS &nbsp; / &nbsp; 2.8.3</div>
+  <div class="overline" dir="ltr"><i></i> HOME TENNIS &nbsp; / &nbsp; 2.8.4</div>
   <h1>עולים למגרש</h1>
-  <p id="intro">כשהסימון הופך לירוק, הנף את המחבט קדימה. בעשרת כדורי החימום המשחק מתאים את התזמון לתנועה שלך.</p>
+  <p id="intro">עמוד מול המצלמה עם המחבט. התכונן לפי הכיוון והנף בירוק. התזמון יותאם תוך כדי משחק.</p>
+  <button id="courtPlay" class="primary" style="width:100%;margin-bottom:8px">למגרש · משחק עם מצלמה ללא הקלטה</button>
   <button id="slow">צילום ולימוד איטי עם מחבט</button><small>וידאו ללא קול נשמר במכשיר. ודא שיש מקום להנפה ושהמחבט כולו בתמונה.</small>
   <button id="learn">לימוד תנועה אישי</button>
   <button id="quick" class="primary">התחל אימון עם מצלמה והקלטה</button>
@@ -305,7 +306,7 @@ import {Attempts,archiveUI} from './src/attempts.mjs';
 import {StrokeWindow,assistedFace,passPlane} from './src/swing.mjs';
 import * as Score from './src/scoring.mjs';
 import {analyzeStroke,frameFromL2,baselineOf,CoachBook,DRILLS,NAMES,KEYS,ASSESS_BALLS,drawSpark,summary as coachSummary} from './src/coach.mjs';
-import {Timing,Reach,crossing,presentPose,support,advance} from './src/playback.mjs';
+import {Timing,Reach,SwingCue,swingFrame,crossing,presentPose,support,advance} from './src/playback.mjs';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
@@ -1208,7 +1209,16 @@ function bodyDrive(h,cur,dt){
   const fresh=!h.plants||!cur.continuous;
   const blend=s=>fresh?1:1-Math.exp(-dt*s*(cur.wr.length()>.3?1.65:1.2));
   if(fresh)h.plants={};
-  const hipsY=clamp(.91+(cur.hip??profile.hipHeight)-profile.neutralHip,.65,1.04);
+  // When the phone crops out the feet, infer a short split step and
+  // lateral recovery from the measured pelvis rather than pinning both shoes.
+  const hiddenFeet=Math.min(confidence(27),confidence(28))<.4;
+  const elapsed=game.time-(h.splitAt??-10);
+  const split=hiddenFeet&&elapsed>=0&&elapsed<.38?Math.sin(Math.PI*elapsed/.38):0;
+  const pace=clamp((base.x-(h.lastBaseX??base.x))/Math.max(.01,dt),-3,3);
+  h.lastBaseX=base.x;
+  h.stride=(h.stride??0)+Math.abs(pace)*dt*6;
+  h.stepSpeed=fresh?0:(h.stepSpeed??0)+(pace-(h.stepSpeed??0))*blend(14);
+  const hipsY=clamp(.91-.055*split+(cur.hip??profile.hipHeight)-profile.neutralHip,.65,1.04);
   const across=pts?.[11].clone().sub(pts[12]);
   const pelvis=pts?.[23].clone().sub(pts[24]);
   const upper=pts?.[11].clone().lerp(pts[12],.5);
@@ -1216,7 +1226,7 @@ function bodyDrive(h,cur,dt){
   const yawOf=v=>clamp(Math.atan2(v.z,-v.x),-1.28,1.28);
   const shoulders=reliable?yawOf(across):0;
   const lower=pelvis?.lengthSq()>.013&&Math.min(confidence(23),confidence(24))>.48;
-  const yaw=lower?yawOf(pelvis)*.88+shoulders*.12:shoulders*.54;
+  const yaw=lower?yawOf(pelvis)*.88+shoulders*.12:shoulders*.62;
   const weight=clamp((cur.joints?.[0]?.x??0)*.27+cur.wr.x*.07,-.095,.095);
   const roll=lower?clamp(pelvis.y/Math.max(.2,pelvis.length()),-.22,.22):0;
   // World-space joints already carry torso rotation. Remove the hip
@@ -1245,11 +1255,18 @@ function bodyDrive(h,cur,dt){
     const hint=pts&&confidence(13+i)>.32?joint(13+i):center.clone().add(new V(side*.33,.23,-.05));
     h.trackedArms[s]={wrist,hint};
     placeChain(anchor,el,palm,wrist,hint);
-    const foot=pts&&confidence(27+i)>.4?joint(27+i):base.clone().add(new V(side*.29,.088,-.05));
+    const tracked=pts&&confidence(27+i)>.4;
+    const phase=side*Math.sin(h.stride),lift=Math.max(0,phase)*Math.min(1,Math.abs(h.stepSpeed));
+    const foot=tracked?joint(27+i):base.clone().add(new V(
+      side*(.29+.045*split)+.055*h.stepSpeed*phase,.088+.085*lift,-.2-.09*side*Math.sin(yaw)));
+    const old=h.plants[s];
+    if(tracked&&old&&old.p.y>.16&&foot.y<.122&&game.time>(h.stepAudio??0)&&game.phase==='live'){
+      h.stepAudio=game.time+.19;sfx('shoe',foot,.7);
+    }
     foot.x=base.x+clamp(foot.x-base.x,-.85,.85);
     foot.y=clamp(foot.y,.068,.52);
     foot.z=base.z+clamp(foot.z-base.z+.20,-.67,.67);
-    const lock=h.plants[s]=support(h.plants[s],foot,cur.t,confidence(27+i));
+    const lock=h.plants[s]=support(h.plants[s],foot,cur.t,tracked?confidence(27+i):.65);
     const knee=pts&&confidence(25+i)>.4?joint(25+i):foot.clone().add(new V(0,.38,-.18));
     knee.z=Math.min(knee.z,lock.p.z-.1);
     lock.knee=knee;placeChain(h[s+'Hip'],h[s+'Kn'],h[s+'Foot'],lock.p,knee);
@@ -1745,8 +1762,8 @@ function resetTracking(){
   lastBody=null;mirror.clear();
   attempts.end('paused',game.rally,clock);
   tracker.visible=false;tracker.ready=false;tracker.lastSeen=0;tracker.lastVT=-1;tracker.lastFrame=0;
-  practice.L.length=practice.R.length=0;tracker.oldL=null;
-  tracker.rimHold=null;tracker.fitStart=null;tracker.lastMeasure=null;tracker.readyAt=0;tracker.epoch++;tracker.lastSwing=-Infinity;tracker.handScore=0;
+  cueClock.reset();practice.L.length=practice.R.length=0;tracker.oldL=null;
+  tracker.rimCandidate=null;tracker.rimHold=null;tracker.fitStart=null;tracker.lastMeasure=null;tracker.readyAt=0;tracker.epoch++;tracker.lastSwing=-Infinity;tracker.handScore=0;
   profile.reset();clock.reset();reach.clear();presented=null;
   configureOutput(true);me.plants=null;tracker.stillSince=0;
   input.px=0;input.pz=PLAYER_BASE_Z;
@@ -2059,6 +2076,8 @@ function measure(res,dt,now,source=video,hands=undefined){
   let hand=ui.hand(),rim=inspectRim(L,W,hand,torso,pixels);
   // A frame briefly lost to blur should not lock onto the net or a sleeve.
   const held=tracker.rimHold;
+  // A weak ring in the background must travel with the wrist before
+  // it can steer a racket. Keep a separate provisional observation.
   if(rim&&held?.hand===hand&&now-held.time<230&&rim.score<.70&&
      Math.cos(held.theta-rim.theta)<.45&&tracker.oldL){
     const i=hand==='R'?16:15;
@@ -2099,6 +2118,14 @@ function measure(res,dt,now,source=video,hands=undefined){
   const fingers=(H?H[9]:ix.clone().lerp(pk,.5)).clone().sub(origin).normalize();
   const shaft=fore.lerp(fingers,.28).normalize();
   const arm=Math.atan2(L[iw].y-L[iw-2].y,(L[iw].x-L[iw-2].x)*aspect);
+  const candidate=tracker.rimCandidate;
+  tracker.rimCandidate=rim?{hand,time:now,x:rim.x,y:rim.y,wx:L[iw].x,wy:L[iw].y}:null;
+  if(rim&&rim.score<.62){
+    const c=tracker.rimCandidate;
+    if(!candidate||candidate.hand!==hand||now-candidate.time>240||
+       Math.hypot((c.x-candidate.x-c.wx+candidate.wx)*aspect,c.y-candidate.y-c.wy+candidate.wy)>.38*torso||
+       (!held&&Math.hypot((c.x-candidate.x)*aspect,c.y-candidate.y)<.024*torso))rim=null;
+  }
   if(rim)tracker.rimHold={time:now,theta:rim.theta,arm,hand,wr:wr.clone()};
   else if(tracker.rimHold?.hand===hand && now-tracker.rimHold.time<260){
     const fit=motion.carryRim(tracker.rimHold,arm,wr,now);
@@ -2619,6 +2646,7 @@ function sightline(){
     (radius+1.3)*drawingSize.y/innerHeight);
 }
 const flight=[];
+const cueClock=new SwingCue();
 const practice={L:[],R:[]};
 function rememberSwing(){
   const r=game.rally;
@@ -2892,7 +2920,9 @@ function tryStroke(time,buffered=false){
   pendingOffset=swing.error;
   const ok=commitContact(at,hit,velocity,'assist',at.t);
   pendingOffset=null;
-  if(ok){r.shot.swingOffset=swing.error;r.shot.source=swing.source??'racket';timing.assisted++;}
+  if(ok){
+    if(training&&!r.uncertain&&r.cueLead>.08)cueClock.observe(r.side,r.cueLead,swing.error);
+    r.shot.swingOffset=swing.error;r.shot.source=swing.source??'racket';timing.assisted++;}
   return ok;
 }
 function checkStroke(prev,cur){
@@ -2906,7 +2936,7 @@ function checkStroke(prev,cur){
     Math.max(a.p.z,b.p.z)<Math.min(prev.f.center.z,cur.f.center.z)-.24)return false;
   let first=a,left=prev.f;
   for(const last of [...flight.filter(q=>q.t>prev.t&&q.t<cur.t),b]){
-    const right=physics.mixFrame(prev.f,cur.f,(last.t-prev.t)/(cur.t-prev.t));
+    const right=swingFrame(prev.f,cur.f,(last.t-prev.t)/(cur.t-prev.t),physics);
     const hit=physics.sweep(first.p,last.p,left,right);
     if(hit){
       const t=first.t+hit.t*(last.t-first.t);
@@ -3207,7 +3237,7 @@ function oppHit(fromP, isFeed) {
   attempts.end('returned',game.rally,clock);
   forecast=null;pendingPairs.length=0;lastImpact=null;
   const side=target.x>=input.px?'R':'L';
-  Object.assign(game.rally,{side,reach:reach.get(side),sync:null,uncertain:false,
+  Object.assign(game.rally,{side,cueLead:null,reach:reach.get(side),sync:null,uncertain:false,
     stroke:game.cameraExpected?new StrokeWindow():null,press:null});
   delete game.rally.peak;delete game.rally.pending;game.rally.learned=false;game.rally.observed=false; game.rally.attempted=false; game.rally.nearest=null; game.rally.shot=null;
   game.rally.hasContact=false;
@@ -3218,7 +3248,7 @@ function oppHit(fromP, isFeed) {
     position:[input.px,input.pz],assist:guided(),warmup:!!game.warmup?.active,screenMs:clock.screen,
     source:remote.connected?'paired':'local',view:game.view},tracker.on?video.srcObject:null);
   sfx('oppHit', fromP);
-  me.anim.bounce = 1; // ספליט סטפ
+  me.splitAt=game.time;me.anim.bounce = 1; // ספליט סטפ
   return true;
 }
 function startFeed() {
@@ -3844,6 +3874,12 @@ function play(mode){
 byId('sTrainPat').addEventListener('change',()=>{game.warmup=null;if(lessonMode())lessonStart(lessonStore.get());else game.lesson=null;updateScore();});
 archiveUI(attempts,()=>{if(game.mode!=='idle')setMenu(true);});
 byId('recordSwitch').onclick=()=>attempts.enable(!attempts.enabled);
+byId('courtPlay').onclick=async()=>{
+  if(tracker.busy)return;
+  byId('sTrainPat').value='lesson';configureAssist(true);
+  await quickTraining(false);
+  if(tracker.on||remote.connected)selectView("tp");
+};
 byId('quick').onclick=()=>quickTraining(true);
 byId('plain').onclick=()=>quickTraining(false);
 async function quickTraining(record){
@@ -3981,7 +4017,9 @@ function drawGuidance(waiting){
       if(game.cameraExpected){
         // The cue occupies the scoreboard, never the ball's path.
         if(guided()){
-          const go=until<=.295;
+          const lead=cueClock.lead(game.rally.side);
+          const go=until<=lead;
+          if(go&&game.rally.cueLead==null)game.rally.cueLead=until;
           swingPrompt(go?'להניף עכשיו':until<1.15?(right?'להתכונן מימין':'להתכונן משמאל'):'',go);
         }
         // One peripheral depth cue. Keep the last frames free of targets.
@@ -3989,7 +4027,7 @@ function drawGuidance(waiting){
         if(strength&&until>.088&&until<1.14){
           mark.style.opacity=strength*clamp((until-.088)*6,0,.92);
           mark.style.setProperty('--factor',1+until*1.7);
-          mark.classList.toggle('ready',until<.31);locate(mark,meet.p);
+          mark.classList.toggle('ready',until<=(guided()?cueClock.lead(game.rally.side):.31));locate(mark,meet.p);
         }
         if(meet.bounce&&game.rally.bounces===0&&strength)locate(disk,meet.bounce);
         label.textContent='';label.classList.remove('go','timed');return;

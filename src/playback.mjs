@@ -74,8 +74,8 @@ export class Reach {
 // Only the visible racket may lead a measurement. Limit reach to 8 cm,
 // brake on reversal and never bridge a gap in the source video.
 export function presentPose(p,ms,physics){
-  if(!p?.previousFace||!p.continuous||ms<1||ms>115||!p.coherent||p.velocity.length()<.28)return p;
-  const lead=Math.min(.016,ms/1000,.08/p.velocity.length());
+  if(!p?.previousFace||!p.continuous||ms<1||ms>(p.joints?195:115)||!p.coherent||p.velocity.length()<.28)return p;
+  const lead=p.joints?Math.min(.05,ms*.00065,.55*p.delta,.115/p.velocity.length()):Math.min(.016,ms/1000,.08/p.velocity.length());
   const f=physics.mixFrame(p.previousFace,p.f,1+Math.min(.45,lead/p.delta));
   f.center.copy(p.f.center).addScaledVector(p.velocity,lead);
   return {...p,f};
@@ -112,4 +112,31 @@ export function ballDiameter(depth,height,projection,radius){
   const natural=height*projection*radius/z;
   const far=clamp(height*.007,4.8,11)*Math.pow(25/z,.53);
   return Math.hypot(natural,far);
+}
+
+// Learn reaction time separately on each side without moving the contact plane.
+export class SwingCue {
+  constructor(){this.reset()}
+  reset(){this.samples={L:[],R:[]}}
+  lead(side){
+    const a=this.samples[side];
+    if(!a||a.length<2)return .295;
+    const sorted=a.slice().sort((x,y)=>x-y);
+    const mid=(sorted[(a.length-1)>>1]+sorted[a.length>>1])/2;
+    return clamp(.295+(mid-.295)*Math.min(.85,a.length*.25),.16,.44);
+  }
+  observe(side,lead,error){
+    if(!this.samples[side]||!Number.isFinite(lead)||!Number.isFinite(error)||Math.abs(error)>360)return;
+    const a=this.samples[side];
+    a.push(clamp(lead+error*.001,.12,.49));
+    if(a.length>7)a.shift();
+  }
+}
+
+// Reconstruct the rotating shaft about the grip, not a chord through its arc.
+export function swingFrame(a,b,t,physics){
+  const f=physics.mixFrame(a,b,t),d=physics.rim.offset;
+  if(a.axis.dot(b.axis)<-.8)return f;
+  f.center.addScaledVector(a.axis,-d*(1-t)).addScaledVector(b.axis,-d*t).addScaledVector(f.axis,d);
+  return f;
 }

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="he" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Home Tennis | מעבדת תנועה</title>
+<style>
+body{background:#081e27;color:#edf9ff;font:18px/1.6 system-ui;margin:4vh auto;width:min(94%,920px)}
+a,output{color:#baf46c}button,.start{display:inline-block;font:inherit;font-weight:bold;background:#bbf467;color:#102627;border:none;border-radius:12px;padding:10px 18px;margin:4px;text-decoration:none;cursor:pointer}
+button:disabled{opacity:.45}canvas,iframe{width:100%;border:0;aspect-ratio:16/9;background:#103443;border-radius:16px;display:block;margin:16px auto}
+small{color:#afc6ce}h1{line-height:1.2}body.player{width:100%;margin:0}body.player iframe{height:85vh;margin:0}section{text-align:center}
+</style>
+<main>
+<a href="./">חזרה למגרש</a>
+<h1>מעבדת תנועה</h1>
+<p>במחשב, פותחים את סרטון האימון בלשונית נפרדת ומפעילים אותו. חוזרים לכאן ובוחרים לשתף רק את לשונית הסרטון. אפשר גם לבחור לשונית YouTube שכבר פתוחה.</p>
+<a class="start" target="_blank" rel="noopener" href="?player">פתיחת האימון</a>
+<button id="start">ניתוח לשונית</button><button id="stop" disabled>עצירה</button>
+<p><output id="msg">ממתין לסרטון</output></p>
+<canvas width="960" height="540"></canvas>
+<small>הניתוח מקומי. אין הקלטת תמונה או קול. הנקודות מציגות אומדן למפרקים, כולל שורש כף היד. ראש המחבט אינו נמדד כאן. הזמן נמדד מתחילת השיתוף.</small>
+<p><button id="save" disabled>שמירת נתוני תנועה</button></p>
+</main>
+<script type="module">
+const $=s=>document.querySelector(s);
+if(location.search==='?player'){
+ document.body.className='player';
+ document.body.innerHTML='<div id="yt"></div><section><button disabled data-time="199">עמידה 3:19</button><button disabled data-time="205">תנועה לצד 3:25</button><button disabled data-time="212">סיום 3:32</button><button disabled id="slow">הילוך איטי</button> <a target="_blank" rel="noopener" href="https://www.youtube.com/watch?v=RoFxn1tnyG4&t=191s">ישירות ב-YouTube</a></section>';
+ window.onYouTubeIframeAPIReady=()=>new YT.Player('yt',{videoId:'RoFxn1tnyG4',playerVars:{start:191,playsinline:1,origin:location.origin},events:{onReady:({target:p})=>{
+ for(const b of document.querySelectorAll('button')){
+ b.disabled=false;
+ b.onclick=()=>{if(b.dataset.time)p.seekTo(+b.dataset.time,true);
+ else p.setPlaybackRate(p.getPlaybackRate()===1?Math.min(...p.getAvailablePlaybackRates()):1);
+ p.playVideo()};
+ }
+ },onPlaybackRateChange:e=>$('#slow').textContent=e.data===1?'הילוך איטי':'מהירות רגילה'}});
+ const script=document.createElement('script');script.src='https://www.youtube.com/iframe_api';document.head.append(script);
+}else{
+ const c=$('canvas'),ctx=c.getContext('2d'),v=document.createElement('video'),msg=$('output');
+ let stream,model,rows=[],epoch=0;
+ const joints=[11,12,13,14,15,16,23,24,25,26,27,28,31,32];
+ function stop(note){
+ epoch++;stream?.getTracks().forEach(t=>t.stop());stream=null;v.srcObject=null;
+ $('#start').disabled=false;$('#stop').disabled=true;msg.value=note;
+ }
+ $('#stop').onclick=()=>stop('השיתוף הסתיים');
+ window.addEventListener('pagehide',()=>stop('השיתוף הסתיים'));
+ $('#start').onclick=async()=>{
+ const id=++epoch;
+ $('#start').disabled=true;
+ try{
+ const s=await navigator.mediaDevices.getDisplayMedia({video:{displaySurface:'browser'},audio:false,selfBrowserSurface:'exclude',monitorTypeSurfaces:'exclude'});
+ if(id!==epoch){s.getTracks().forEach(t=>t.stop());return}
+ stream=s;
+ const track=s.getVideoTracks()[0];
+ if(track.getSettings().displaySurface!=='browser')return stop('יש לבחור לשונית בלבד');
+ track.onended=()=>{if(id===epoch)stop('השיתוף הסתיים')};
+ $('#stop').disabled=false;msg.value='טוען מודל תנועה מקומי';
+ v.muted=true;v.srcObject=s;await v.play();
+ const {PoseLandmarker}=await import('./vendor/vision.js');
+ const pose=await PoseLandmarker.createFromOptions({wasmLoaderPath:'./vendor/vision_wasm_internal.js',wasmBinaryPath:'./vendor/vision_wasm_internal.wasm'},{baseOptions:{modelAssetPath:'./vendor/pose_landmarker_lite.task'},runningMode:'VIDEO',numPoses:2});
+ if(id!==epoch){pose.close();return}
+ model?.close();model=pose;rows=[];$('#save').disabled=true;
+ const begin=performance.now();
+ function frame(){
+ if(id!==epoch)return;
+ try{
+ const t=performance.now(),poses=model.detectForVideo(v,t).landmarks;
+ const p=poses.sort((a,b)=>Math.abs(b[23].y-b[11].y)-Math.abs(a[23].y-a[11].y))[0];
+ ctx.clearRect(0,0,960,540);
+ if(p&&[11,12,23,24].every(i=>p[i].visibility>.45)){
+ const point=i=>[p[i].x*960,p[i].y*540];
+ ctx.strokeStyle='#83d9ee';ctx.lineWidth=4;ctx.fillStyle='#bbf467';
+ for(const chain of [[15,13,11,12,14,16],[11,23,24,12],[31,27,25,23],[32,28,26,24]]){
+ ctx.beginPath();let prev=false;
+ for(const i of chain){if(p[i].visibility<.45){prev=false;continue}
+ ctx[prev?'lineTo':'moveTo'](...point(i));prev=true}
+ ctx.stroke()}
+ for(const i of joints)if(p[i].visibility>=.45){ctx.beginPath();ctx.arc(...point(i),6,0,7);ctx.fill()}
+ if(rows.length>=6000)return stop('הניתוח הושלם. אפשר לשמור את הנתונים');
+ rows.push([Math.round(t-begin),...joints.map(i=>[p[i].x,p[i].y,p[i].visibility])]);
+ $('#save').disabled=false;msg.value='דגימות גוף שזוהו '+rows.length;
+ }else msg.value='מחפש שחקן. כדאי להגדיל את הסרטון בלשונית המקור';
+ v.requestVideoFrameCallback(frame);
+ }catch{stop('ניתוח התמונה נעצר')}
+ }
+ frame();
+ }catch{if(epoch===id)stop(stream?'טעינת המודל נכשלה':'נדרש דפדפן מחשב עם תמיכה בשיתוף לשונית ואישור שיתוף')}
+ };
+ $('#save').onclick=()=>{
+ const a=document.createElement('a');a.download='tennis-joints.json';
+ a.href=URL.createObjectURL(new Blob([JSON.stringify({joints,columns:'elapsedMs then normalized x,y,visibility per joint',rows})],{type:'application/json'}));
+ a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
+ };
+}
+</script></html>
