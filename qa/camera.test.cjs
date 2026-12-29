@@ -35,5 +35,16 @@ test('auto focus/white balance/exposure and bounded zoom only while quiet',async
   for(let i=0;i<15;i++)await cam.fit(frame,performance.now()+1000+i*33,false);
   assert.equal(cam.info().zoom,1);
   for(let i=0;i<15;i++)await cam.fit(frame,performance.now()+2000+i*33,true);
-  assert.ok(cam.info().zoom>1&&cam.info().zoom<=2.3);assert.equal(count(),2);
+  assert.ok(cam.info().zoom>1&&cam.info().zoom<=2.3);assert.equal(count(),1);
+});
+test('remember a clipped swing and widen between balls without a calibration reset',async()=>{
+ const {cam,screen,count}=setup();await cam.open();
+ const track=screen.srcObject.getTracks()[0];
+ await track.applyConstraints({advanced:[{zoom:1.6}]});
+ const now=performance.now()+2500;
+ const m={visible:true,hipX:.5,torso:.19};
+ await cam.fit({...m,L2:{16:[.015,.4]}},now,false);
+ assert.equal(cam.info().zoom,1.6);
+ for(let i=1;i<=8;i++)await cam.fit(m,now+i*90,true);
+ assert.ok(cam.info().zoom<1.6);assert.equal(count(),1);
 });

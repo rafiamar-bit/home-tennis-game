@@ -34,7 +34,7 @@ export class Mirror {
   get settle(){return this.slow?5000:STANCE;}
   get stance(){return this.step?1:this.buf.length?Math.min(1,(this.buf.at(-1).t-this.buf[0].t)/this.settle):0;}
   reset(){this.videoMissing=false;this.draft={examples:{back:[],fore:[]}};this.returning=false;this.rest=0;this.retry=false;this.step=0;this.clear();this.persisted=false;}
-  clear(){this.buf=[];this.peak=null;this.finish=null;this.neutral=null;this.returning=false;this.hold=0;this.armed=false;this.outSince=null;this.anchor=null;}
+  clear(){this.buf=[];this.peak=null;this.finish=null;this.neutral=null;this.returning=false;this.hold=0;this.armed=false;this.outSince=null;this.anchor=null;this.takeoff=null;this.highSince=null;}
   forget(){this.saved=null;this.reset();try{localStorage.removeItem(key);return true;}catch{return false;}}
   sample(p,hip){
     if(this.step===3)return;
@@ -59,7 +59,8 @@ export class Mirror {
     const u=sign*q.w[0],base=sign*ref.w[0];
     const free=p.hand==='R'?15:16;
     const seen=(p.confidence?.[free]??1)>=.42;
-    const aligned=seen&&dist(q.w,ref.w)<.16&&dist(q.j[free],ref.j[free])<.20&&
+    const stance=this.takeoff??ref;
+    const aligned=seen&&dist(q.w,stance.w)<(this.slow?.23:.16)&&dist(q.j[free],stance.j[free])<(this.slow?.24:.20)&&
       [11,12].every(i=>dist(q.j[i],ref.j[i])<.135)&&Math.abs(hip-ref.h)<.12;
     // A pass through the centre is not a return. Require a quiet interval
     // inside the original stance, including both hands and torso rotation.
@@ -74,11 +75,27 @@ export class Mirror {
     if(!this.armed){
       while(a.length>2&&a[1].t<t-500)a.shift();
       if(!stable(this.slow?1800:550)||t<this.rest)return;
-      this.armed=true;this.retry=false;this.anchor=null;this.hold=0;return;
+      this.armed=true;this.takeoff=q;this.retry=false;this.anchor=null;this.hold=0;return;
     }
-    if(!this.peak&&!this.outSince)while(a.length>2&&a[1].t<t-550)a.shift();
+    if(!this.peak&&!this.outSince)while(a.length>2&&a[1].t<t-(this.slow?2200:750))a.shift();
     if(t-a[0].t>(this.slow?18000:9000)){this.clear();this.retry=true;return;}
     if(!this.returning){
+      // Two-handed backhands can begin near the centre. Verify both hands
+      // travel together, rise across the body and turn with the shoulders.
+      const origin=this.takeoff;
+      if(this.step===1&&origin&&seen){
+        const turn=v=>v.j[12][2]-v.j[11][2];
+        const high=sign*(origin.w[0]-q.w[0])>.24&&q.w[1]-origin.w[1]>.19&&
+          sign*(origin.j[free][0]-q.j[free][0])>.17&&dist(q.j[free],q.w)<.265&&
+          sign*(turn(origin)-turn(q))>.15;
+        if(!high)this.highSince=null;
+        else{
+          this.highSince??=t;
+          if(t-this.highSince>=90){
+            this.finish=t;this.returning=true;this.anchor=null;this.hold=0;return;
+          }
+        }
+      }
       if(u>Math.max(.15,base+.16)){
         this.outSince??=t;
         if(!this.peak||u>this.peak.u)this.peak={u,t};

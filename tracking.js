@@ -189,8 +189,12 @@ globalThis.makeTennisTracking = function makeTennisTracking(THREE, physics) {
       const wr=new V(...m.wr),shaft=new V(...m.shaft).normalize(),n=new V(...m.normal).normalize();
       const face={pitch:Math.asin(clamp(n.y,-1,1)),yaw:Math.atan2(n.x,-n.z)};
       const side=(wr.x+shaft.x*.5>=0?'R':'L')+m.src;
+      // Undo optical crop before computing a new reference or court displacement.
+      const zoom=m.zoom??1;
+      const hipX=.5+(m.hipX-.5)/zoom,size=(m.scale||m.torso)/zoom;
+      const foot=Number.isFinite(m.foot)?.5+(m.foot-.5)/zoom:undefined;
       if(!this.ready){
-        this.initial.push({t,x:m.hipX,h:m.scale||m.torso,hip:m.hipHeight||.97,foot:m.foot});
+        this.initial.push({t,x:hipX,h:size,hip:m.hipHeight||.97,foot});
         while(this.initial.length>1 && t-this.initial[0].t>3200)this.initial.shift();
         const duration=t-this.initial[0].t;
         if(duration<520||this.initial.length<(duration<1100?5:3))return null;
@@ -208,13 +212,13 @@ globalThis.makeTennisTracking = function makeTennisTracking(THREE, physics) {
       // Estimate displacement from the first stable stance, in court metres.
       // Apparent size is inverted before subtraction so the starting distance
       // cancels. Approximate the focal length when lens intrinsics are unavailable.
-      const size=m.scale||m.torso;
+
       const focal=clamp(Math.max(1,asp)*.84,.81,2.1);
       const depth=.5*focal*(1/size-1/this.height);
-      const x=clamp(((.5-m.hipX)/size-(.5-this.anchor)/this.height)*asp*.5*1.65,-5.8,5.8);
-      const grounded=Number.isFinite(m.foot)&&this.foot!==null;
+      const x=clamp(((.5-hipX)/size-(.5-this.anchor)/this.height)*asp*.5*1.65,-5.8,5.8);
+      const grounded=Number.isFinite(foot)&&this.foot!==null;
       const hipChange=(m.hipHeight||this.neutralHip)-this.neutralHip;
-      const stationary=grounded&&Math.abs(m.foot-this.foot)<.042*this.height;
+      const stationary=grounded&&Math.abs(foot-this.foot)<.042*this.height;
       // Keep rotation, a stationary crouch or a one-frame occlusion from
       // turning into a step. Reacquiring a player never changes the anchor.
       const crouch=hipChange<-.065||this.armSpeed>1.75;
@@ -260,7 +264,21 @@ globalThis.makeTennisTracking = function makeTennisTracking(THREE, physics) {
       }
       if(consecutive&&this.armSpeed<1.6)wr.lerp(prev.wr,.38*(1-this.armSpeed/1.6));
       const grip=wr.clone().add(new V(this.x,this.hipHeight,this.z-.20));
-      const f=physics.frame(grip,shaft,normal);
+      let f=physics.frame(grip,shaft,normal);
+      // A foreshortened forearm projected on the string plane can flip by
+      // almost 180 degrees. Bound only unconfirmed, camera-derived rotation.
+      if(consecutive&&m.body&&prev.hand===m.hand&&!(m.rim?.score>.65)){
+        const angle=prev.f.axis.angleTo(f.axis);
+        const limit=clamp(delta*(4.5+2.8*wristRate),.21,1.48);
+        if(angle>limit){
+          const direction=prev.f.axis.clone();
+          const rotation=new THREE.Quaternion().setFromUnitVectors(direction,f.axis);
+          direction.applyQuaternion(new THREE.Quaternion().slerp(rotation,limit/angle));
+          const face=f.n.clone().projectOnPlane(direction);
+          if(face.lengthSq()<.04)face.copy(prev.f.n).projectOnPlane(direction);
+          f=physics.frame(grip,direction,face);
+        }
+      }
       f.center.addScaledVector(f.axis,physics.rim.offset);
       if(consecutive){
         const raw=f.center.clone().sub(prev.f.center).divideScalar(delta);
@@ -292,6 +310,7 @@ globalThis.makeTennisTracking = function makeTennisTracking(THREE, physics) {
       && [m.wr,m.normal,m.shaft].every(vector) && Math.hypot(...m.normal)>.6 && Math.hypot(...m.shaft)>.6
       && ['hand','pose'].includes(m.src) && ['L','R'].includes(m.hand)
       && ['age','sent','seq','hipHeight','aspect'].every(k=>m[k]===undefined||Number.isFinite(m[k]))
+      && (m.zoom===undefined||(Number.isFinite(m.zoom)&&m.zoom>=.1&&m.zoom<=100))
       && (m.scale===undefined||(Number.isFinite(m.scale)&&m.scale>.04&&m.scale<1.35))
       && (m.foot===undefined||(Number.isFinite(m.foot)&&m.foot>=0&&m.foot<=1.1))
       && (!m.body||(Array.isArray(m.body)&&m.body.length===33&&m.body.every(vector)))

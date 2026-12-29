@@ -140,3 +140,27 @@ export function swingFrame(a,b,t,physics){
   f.center.addScaledVector(a.axis,-d*(1-t)).addScaledVector(b.axis,-d*t).addScaledVector(f.axis,d);
   return f;
 }
+
+// Ease the visible skeleton between camera samples. Collision detection and
+// training continue to receive original, timestamped measurements.
+export function renderPose(last,p,dt,physics,T){
+  if(!p?.joints||!last?.joints||p.hand!==last.hand||p.t<last.t||p.t-last.t>340||!p.continuous)return p;
+  const time=clamp(dt,0,.065);
+  const speed=Math.min(10,p.velocity?.length()||0);
+  const alpha=rate=>1-Math.exp(-time*rate);
+  const grip=f=>f.center.clone().addScaledVector(f.axis,-physics.rim.offset);
+  const rot=f=>new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(f.width,f.axis.clone().negate(),f.n));
+  const a=rot(last.f),b=rot(p.f);
+  const angle=a.angleTo(b);
+  a.slerp(b,Math.min(alpha(23+speed*4),time*(10+speed*1.4)/Math.max(.001,angle)));
+  const axis=new T.Vector3(0,-1,0).applyQuaternion(a);
+  const n=new T.Vector3(0,0,1).applyQuaternion(a);
+  const handle=grip(last.f).lerp(grip(p.f),alpha(30+speed*6));
+  const f=physics.frame(handle.addScaledVector(axis,physics.rim.offset),axis,n);
+  const joints=p.joints.map((v,i)=>{
+    const reliability=clamp(((p.confidence?.[i]??1)-.2)*2,0,1);
+    const rate=i>=13&&i<=22?25+speed*3:23;
+    return last.joints[i].clone().lerp(v,alpha(5+rate*reliability));
+  });
+  return {...p,joints,f};
+}

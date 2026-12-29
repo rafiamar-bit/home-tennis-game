@@ -106,3 +106,27 @@ test('slow lesson accepts multi-second arcs only after a quiet return and rests 
   }
   assert.ok(validProfile(m.saved));
 });
+test('two hands can begin at centre and finish high with a shoulder turn',async()=>{
+ const {Mirror}=await import('../src/mirror.mjs');
+ const m=new Mirror();m.slow=true;let t=0;
+ function take(x=0,turn=0){
+   const p=pose(t+=100,x);
+   if(x){p.wr.y=.42;p.joints[15].set(x-.06,.4,-.1);p.joints[12].z=turn}
+   m.sample(p,.96);
+ }
+ for(let i=0;i<105;i++)take();
+ for(let i=0;i<6;i++)take(.35);
+ assert.equal(m.returning,false);
+ for(let i=0;i<6;i++)take(.35,.22);
+ assert.ok(m.returning);assert.equal(m.total,0);
+ for(let i=0;i<26;i++)take();
+ assert.equal(m.total,1);
+});
+test('display easing keeps the grip centred and leaves the measured face unchanged',async()=>{
+ const {renderPose}=await import('../src/playback.mjs');
+ const a=pose(0,0),b=pose(110,0);
+ b.f.axis.negate();b.f.width.negate();b.f.center.x-=2*physics.rim.offset;
+ const q=renderPose(a,b,1/60,physics,T),grip=f=>f.center.clone().addScaledVector(f.axis,-physics.rim.offset);
+ assert.ok(grip(q.f).distanceTo(grip(a.f))<1e-5);
+ assert.ok(a.f.axis.angleTo(q.f.axis)<.18);assert.equal(b.f.axis.x,-1);
+});

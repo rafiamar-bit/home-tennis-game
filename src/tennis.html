@@ -209,7 +209,7 @@ body.learning.focus #camview{max-height:68dvh}
 </aside>
 <section id="controls" class="panel">
   <button id="menuClose" type="button" aria-label="סגירה" title="סגירה">✕</button>
-  <div class="overline" dir="ltr"><i></i> HOME TENNIS &nbsp; / &nbsp; 2.8.4</div>
+  <div class="overline" dir="ltr"><i></i> HOME TENNIS &nbsp; / &nbsp; 2.8.5</div>
   <h1>עולים למגרש</h1>
   <p id="intro">עמוד מול המצלמה עם המחבט. התכונן לפי הכיוון והנף בירוק. התזמון יותאם תוך כדי משחק.</p>
   <button id="courtPlay" class="primary" style="width:100%;margin-bottom:8px">למגרש · משחק עם מצלמה ללא הקלטה</button>
@@ -306,7 +306,7 @@ import {Attempts,archiveUI} from './src/attempts.mjs';
 import {StrokeWindow,assistedFace,passPlane} from './src/swing.mjs';
 import * as Score from './src/scoring.mjs';
 import {analyzeStroke,frameFromL2,baselineOf,CoachBook,DRILLS,NAMES,KEYS,ASSESS_BALLS,drawSpark,summary as coachSummary} from './src/coach.mjs';
-import {Timing,Reach,SwingCue,swingFrame,crossing,presentPose,support,advance} from './src/playback.mjs';
+import {Timing,Reach,SwingCue,renderPose,swingFrame,crossing,presentPose,support,advance} from './src/playback.mjs';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
@@ -1184,7 +1184,13 @@ function placeChain(a,b,c,target,hint){
   axis.normalize();
   const mid=(u*u-v*v+d*d)/(2*d);
   const bend=hint.clone().sub(s).projectOnPlane(axis);
+  const pole=b.userData.elbowPole;
+  if(pole&&bend.lengthSq()<.0049){
+    const stable=pole.clone().projectOnPlane(axis);
+    if(stable.lengthSq()>.01)bend.lerp(stable.normalize().multiplyScalar(.07),1-bend.length()/.07);
+  }
   if(bend.lengthSq()<.00001)bend.set(0,-1,.25).projectOnPlane(axis);
+  b.userData.elbowPole=bend.clone().normalize();
   const elbow=axis.clone().multiplyScalar(mid).addScaledVector(bend.normalize(),Math.sqrt(Math.max(0,u*u-mid*mid)));
   aimBone(a,b,elbow);
   aimBone(b,c,s.addScaledVector(axis,d).sub(wp(b)));
@@ -1241,18 +1247,23 @@ function bodyDrive(h,cur,dt){
     h.spine.quaternion.slerp(local,blend(32));
     const nose=pts[0].clone().sub(upper);
     const face=confidence(0)>.55?clamp(-nose.x*3.2,-.66,.66):0;
-    h.head.rotation.set(clamp(-h.spine.rotation.x*.45,-.4,.4),clamp(face-shoulders*.78,-1.05,1.05),0);
+    h.head.rotation.x+=(clamp(-h.spine.rotation.x*.45,-.4,.4)-h.head.rotation.x)*blend(17);
+    h.head.rotation.y+=(clamp(face-shoulders*.78,-1.05,1.05)-h.head.rotation.y)*blend(16);
   }else h.spine.rotation.set(.15,0,0);
   const leftGrip=hand==='L';
   const other=leftGrip?16:15;
   const second=wr.clone().addScaledVector(cur.f.axis,.095);
-  const two=pts&&confidence(other)>.63&&joint(other).distanceTo(second)<.125;
+  const together=pts?joint(other).distanceTo(second):Infinity;
+  if(fresh)h.joined=false;
+  h.joined=h.joined?confidence(other)>.36&&together<.26:confidence(other)>.60&&together<.16;
+  const two=h.joined;
   h.dual=(h.dual||0)+((two?1:0)-(h.dual||0))*blend(21);
   for(const [s,i,side] of [['l',0,-1],['r',1,1]]){
     const anchor=h[s+'Sh'],el=h[s+'El'],palm=h[s+'Hand'],active=(hand==='R')===!!i;
     const wrist=active?wr:pts?joint(15+i):center.clone().add(new V(side*.35,.21,-.34));
     if(!active)wrist.lerp(second,h.dual);
-    const hint=pts&&confidence(13+i)>.32?joint(13+i):center.clone().add(new V(side*.33,.23,-.05));
+    const hint=center.clone().add(new V(side*.33,.23,-.05));
+    if(pts)hint.lerp(joint(13+i),clamp((confidence(13+i)-.18)/.38,0,1));
     h.trackedArms[s]={wrist,hint};
     placeChain(anchor,el,palm,wrist,hint);
     const tracked=pts&&confidence(27+i)>.4;
@@ -1763,7 +1774,7 @@ function resetTracking(){
   attempts.end('paused',game.rally,clock);
   tracker.visible=false;tracker.ready=false;tracker.lastSeen=0;tracker.lastVT=-1;tracker.lastFrame=0;
   cueClock.reset();practice.L.length=practice.R.length=0;tracker.oldL=null;
-  tracker.rimCandidate=null;tracker.rimHold=null;tracker.fitStart=null;tracker.lastMeasure=null;tracker.readyAt=0;tracker.epoch++;tracker.lastSwing=-Infinity;tracker.handScore=0;
+  tracker.rimCandidate=null;tracker.rimHold=null;tracker.lastMeasure=null;tracker.readyAt=0;tracker.epoch++;tracker.lastSwing=-Infinity;tracker.handScore=0;
   profile.reset();clock.reset();reach.clear();presented=null;
   configureOutput(true);me.plants=null;tracker.stillSince=0;
   input.px=0;input.pz=PLAYER_BASE_Z;
@@ -2170,8 +2181,10 @@ function completeFrame(m,dt,start,age,source){
   const sent=performance.now();
   Object.assign(m,{epoch:tracker.epoch,seq:++tracker.seq,age:age+sent-start,sent});
   const quiet=ROLE==='camera'?remote.quiet!==false:game.phase!=='live'&&game.phase!=='feed';
-  if(m.visible&&tracker.fitStart==null)tracker.fitStart=sent;
-  if(tracker.fitStart!=null&&sent-tracker.fitStart<1050&&quiet&&!profile.ready)cam.fit(m,sent,true);
+  m.zoom=cam.info().zoom||1;
+  // Collect edge warnings during a rally, move the lens only at rest.
+  const idle=game.mode!=='learn'||(!mirror.armed&&!attempts.active);
+  cam.fit(m,sent,quiet&&idle);
   if(ROLE==='camera'){if(!(remote.conn?.dataChannel?.bufferedAmount>16384))remote.send(m);}else processMeasure(m,sent);
   drawCam(m,true,source);if(ROLE==='camera')sendSmall(sent);
 }
@@ -2267,6 +2280,7 @@ function receiveSmall(m,conn){
 }
 function positionLabel(m){
   if(!tracker.visible||!m?.visible)return 'מחפש גוף ויד מחבט';
+  if(cam.busy)return 'מתאים את הזום';
   if(m.hipX>.81)return 'צעד ימינה למרכז התמונה';
   if(m.hipX<.19)return 'צעד שמאלה למרכז התמונה';
   if(m.torso<.10)return 'התקרב מעט למצלמה';
@@ -4062,7 +4076,9 @@ function loop(now) {
   if(tracker.visible && performance.now()-tracker.lastSeen>(profile.ready?300:1550)){tracker.visible=false;profile.gap();}
   if(game.cameraExpected&&!game.paused&&!liveTrack()&&game.mode==='training'&&incoming()&&profile.ready)repeatFeed();
   const ageMs=liveTrack()?performance.now()-profile.last.t-clock.screen:0;
+  const priorDisplay=presented;
   presented=game.mode==='learn'&&liveTrack()?profile.last:liveTrack()?(mirror.follow(profile.last,lastBody,ageMs,physics)??presentPose(profile.last,ageMs,physics)):null;
+  if(review===null)presented=renderPose(priorDisplay,presented,dt,physics,THREE);
   if(game.mode==='learn'&&!game.paused){
     if(review!==null){
       const frame=mirror.replay(Math.max(0,now-review)*.55,THREE.Vector3,physics,smoothP);

@@ -184,3 +184,12 @@ test('bounce height matches the ITF drop test',()=>{
   for(let i=0;i<240*3;i++){phys.stepBall(b,1/240,e=>{if(e==='bounce')hit=true;});if(hit){if(b.v.y<=0)break;top=Math.max(top,b.p.y-ball.R);}}
   assert.ok(top>1.35&&top<1.47,`rebound ${top.toFixed(3)} m`);
 });
+test('zoom does not move the court or delete the reference stance',()=>{
+ const p=new Profile();
+ for(let i=0;i<100;i++){
+   const zoom=i<40?1:i<70?.6:1.5;
+   p.read({...m,zoom,torso:.22*zoom,hipX:.5+.08*zoom,foot:.5+.28*zoom},i*33,true);
+   if(i>25){assert.ok(Math.abs(p.x)<.001);assert.ok(Math.abs(p.z-12.2)<.001)}
+ }
+ assert.equal(valid({...m,zoom:0}),false);
+});
