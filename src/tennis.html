@@ -159,6 +159,7 @@ body:not(.focus) #recLamp{display:none}
 #eraseAttempts{color:#ffbcb6}
 @media(max-height:550px){#recLamp{top:50px;font-size:11px;padding:4px 7px}#history{padding:10px 14px}#history h2{font-size:18px}#recipientBox{display:flex;gap:10px;align-items:center}#recipientBox input{flex:1}}
 @media(max-width:515px){.archiveCols{display:block}#attemptList{width:100%;max-height:22dvh;margin-top:9px}#history{padding:14px}}
+#slow{width:100%;background:#d9fc74;color:#071928;margin:6px 0}
 #learn{width:100%;margin:6px 0;color:#ddff72;border:1px solid #caff5670}
 #learn.primary{color:#071928;background:#d9fc74}
 #lab{display:none;right:2vw;bottom:3vh;width:min(34vw,375px);padding:16px;z-index:6}
@@ -200,17 +201,18 @@ body.learning.focus #camview{max-height:68dvh}
   <div class="row"><button class="primary" id="meAgain">משחק חדש</button><button id="meClose">סגירה</button></div>
 </section>
 <aside id="lab" class="panel">
- <b id="labStage"></b><progress max="3" value="0" id="labMeter" aria-label="התקדמות הלימוד"></progress>
+ <small id="film"></small><b id="labStage"></b><progress max="3" value="0" id="labMeter" aria-label="התקדמות הלימוד"></progress>
  <canvas id="paths" width="520" height="104" aria-label="מסלולי היד בחזרות שנקלטו" hidden></canvas>
  <h2 id="labTitle" aria-live="polite"></h2><p id="labHint"></p><small id="latency"></small>
  <div class="row"><button id="watch">שחזור התנועות</button><button class="primary" id="practiceNow">מעבר לאימון</button></div>
- <div class="row"><button id="again">לימוד מחדש</button><button id="eraseMotion">מחיקת פרופיל</button></div>
+ <button id="clips" hidden>צפייה בסרטונים ושיתוף</button><div class="row"><button id="again">לימוד מחדש</button><button id="eraseMotion">מחיקת פרופיל</button></div>
 </aside>
 <section id="controls" class="panel">
   <button id="menuClose" type="button" aria-label="סגירה" title="סגירה">✕</button>
-  <div class="overline" dir="ltr"><i></i> HOME TENNIS &nbsp; / &nbsp; 2.8.2</div>
+  <div class="overline" dir="ltr"><i></i> HOME TENNIS &nbsp; / &nbsp; 2.8.3</div>
   <h1>עולים למגרש</h1>
   <p id="intro">כשהסימון הופך לירוק, הנף את המחבט קדימה. בעשרת כדורי החימום המשחק מתאים את התזמון לתנועה שלך.</p>
+  <button id="slow">צילום ולימוד איטי עם מחבט</button><small>וידאו ללא קול נשמר במכשיר. ודא שיש מקום להנפה ושהמחבט כולו בתמונה.</small>
   <button id="learn">לימוד תנועה אישי</button>
   <button id="quick" class="primary">התחל אימון עם מצלמה והקלטה</button>
   <small id="recNotice">הסרטונים נשמרים במכשיר ללא קול. השליחה במייל באישורך.</small>
@@ -2182,8 +2184,11 @@ function processMeasure(m,now){
   tracker.lastSeen=now;tracker.visible=true;tracker.lastMeasure=m;
   const pair=profile.read(m,stamp,game.mode==='learn'?mirror.step===0:game.phase==='point'||game.mode==='idle');
   lastBody=pair?.previous??null;
-  if(game.mode==='learn'&&!game.paused&&review===null)mirror.sample(pair?.current,profile.hipHeight);
   attempts.sample(now,m,pair?.current,stamp);
+  if(game.mode==='learn'&&!game.paused&&review===null){
+    if(mirror.slow)slowSample(pair?.current,m,now,stamp);
+    else mirror.sample(pair?.current,profile.hipHeight);
+  }
   proSample(stamp,m,now);
   timing.pose(stamp+clock.screen,m.age??clock.camera,clock.network);
   if(established&&game.cameraExpected&&incoming()&&Math.abs(input.pz-ball.p.z)<3.7&&
@@ -3685,7 +3690,14 @@ function updateLab(now){
   const stage=['עמידת מוצא','בקהנד','פורהנד','התנועות נלמדו'][n];
   const dir=(mirror.draft.hand==='L')===(n===1)?'ימין':'שמאל';
   const count=n===1?mirror.total:mirror.total-REPS;
-  const tip=n===0?'הישאר בעמידת מוצא עד שהפס יתמלא.':
+  const wait=Math.ceil((mirror.rest-(profile.last?.t??0))/1000);
+  const film=byId('film');byId('clips').hidden=!mirror.slow;
+  film.textContent=!mirror.slow?'':attempts.unsaved.size?'אין מקום אחסון. שתף לפני סגירה':!attempts.enabled?'הצילום נעצר. לחץ על לימוד מחדש':attempts.active?.mr?'🔴 מצלם במכשיר · ללא קול':mirror.videoMissing?'חסר סרטון. בדוק את ההקלטות':attempts.writes.size?'שומר סרטון…':n===3?'הצילום הסתיים':'לימוד איטי · בהמתנה';
+  const tip=mirror.slow&&n<3?(!n?'החזק מחבט בעמדת מוצא במשך חמש שניות.':
+    mirror.returning?(mirror.hold?'הישאר כך · '+Math.round(mirror.hold*100)+'%':'חזור לאט לעמידת המוצא עם שתי הידיים והכתפיים.'):
+    !mirror.armed?(wait>0?'מנוחה · '+wait+' שניות. חזור לעמדת המוצא.':'התייצב עם המחבט במרכז והמתן לסימן הירוק.'):
+    mirror.peak?'העבר את המחבט לאט לרוחב הגוף במשך שתיים עד שלוש שניות.':'עכשיו קח לאט את המחבט לצד '+dir+' והנף לרוחב הגוף.'):
+    n===0?'הישאר בעמידת מוצא עד שהפס יתמלא.':
     n===3?(mirror.persisted?'כל עשר החזרות נשמרו. אפשר לראות אותן מאחור בהילוך איטי.':'הפרופיל פעיל עד לסגירת הדף.'):
     mirror.returning?(mirror.hold?'הישאר יציב · '+Math.round(100*mirror.hold)+'%':'חזור עם שתי הידיים והכתפיים לעמדת המוצא.'):
     !mirror.armed?(mirror.retry?'התנועה נקטעה. התייצב שוב לעוד ניסיון.':'המתן בעמדת המוצא עד לסימן הירוק.'):
@@ -3712,17 +3724,46 @@ function updateLab(now){
       mirror.armed?stage+'. לצד '+dir:count===0?stage+'. המתן בעמדת המוצא':count+' מתוך חמש');
   }
 }
-byId('learn').onclick=async()=>{
+// The recording starts before the green cue. End it on recovery, never on a timer credit.
+function slowSample(p,m,now,stamp){
+  if(!attempts.enabled||mirror.step===3||document.hidden)return;
+  if(attempts.active?.info.videoError){attempts.enable(false);mirror.clear();return;}
+  if((mirror.armed||(!mirror.step&&mirror.buf.length))&&!attempts.active){mirror.clear();mirror.retry=true;return;}
+  const step=mirror.step,total=mirror.total;
+  mirror.sample(p,profile.hipHeight);
+  if(step!==mirror.step||total!==mirror.total){
+    const session=attempts.session;
+    attempts.end('learned',{},clock)?.then(hasVideo=>{
+      if(!hasVideo&&session===attempts.session)mirror.videoMissing=true;
+    });return;
+  }
+  if(step&&!mirror.armed&&attempts.active){attempts.end('partial',{},clock);return;}
+  if(!attempts.active&&((!step&&mirror.buf.length===1)||mirror.armed)){
+    attempts.begin({mode:'slow',hand:p.hand,drill:['ready','back','fore'][step],repetition:step?total%REPS+1:0},video.srcObject);
+    if(!attempts.active?.mr){attempts.enable(false);mirror.clear();return;}
+    attempts.sample(now,m,p,stamp);
+  }
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden&&game.mode==='learn'&&mirror.slow&&!game.paused)setMenu(true);
+});
+byId('clips').onclick=()=>byId('archive').click();
+byId('slow').onclick=()=>startLab(true);
+byId('learn').onclick=()=>startLab(false);
+async function startLab(slow){
+  if(slow&&(remote.connected||!window.MediaRecorder)){
+    byId('intro').textContent='לצילום יש לפתוח את הלימוד במכשיר המצלמה בדפדפן שתומך בהקלטה.';return;
+  }
   if(tracker.busy)return;
-  const b=byId('learn');b.disabled=true;b.textContent='פותח מצלמה…';
+  const b=byId(slow?'slow':'learn');b.disabled=true;b.textContent='פותח מצלמה…';
   const ok=tracker.on||remote.connected||await startCamera();
-  b.disabled=false;b.textContent='לימוד תנועה אישי';
+  b.disabled=false;b.textContent=slow?'צילום ולימוד איטי עם מחבט':'לימוד תנועה אישי';
   if(!ok){byId('intro').textContent=byId('camstatus').textContent;return;}
-  mirror.reset();spoken=-1;review=null;oldView??=game.view;
+  attempts.enable(slow);mirror.slow=slow;mirror.reset();spoken=-1;review=null;oldView??=game.view;
   play('learn');selectView('tp');byId('camwrap').classList.remove('compact');updateLab(performance.now());
 };
-byId('watch').onclick=()=>{review=review===null?performance.now():null;mirror.clear();me.plants=null;};
-byId('again').onclick=()=>{review=null;spoken=-1;mirror.reset();};
+byId('watch').onclick=()=>{attempts.end('paused');review=review===null?performance.now():null;mirror.clear();me.plants=null;};
+byId('again').onclick=()=>{attempts.end('paused');attempts.nextSession();if(mirror.slow)attempts.enable(true);review=null;spoken=-1;mirror.reset();};
 byId('eraseMotion').onclick=()=>{
   if(confirm('למחוק את התנועות שנשמרו במכשיר?')){
     if(!mirror.forget())alert('מחיקת הפרופיל מהאחסון נכשלה');
@@ -3767,6 +3808,7 @@ byId('menuClose').onclick=()=>{
 byId('demo').onclick=()=>{if(remote.connected)disconnect();if(tracker.on)stopCamera();play('training');game.demo=true;byId('hear').hidden=game.muted||actx?.state==='running';};
 function play(mode){
   document.body.classList.toggle('learning',mode==='learn');
+  if(mode!=='learn'&&mirror.slow){attempts.enable(false);mirror.slow=false;}
   if(mode!=='learn'&&oldView!==null){selectView(oldView);oldView=null;review=null;mirror.clear();}
   attempts.end('paused',game.rally,clock);attempts.nextSession();
   if(!remote.connected&&!tracker.on){input.pz=smoothP.z=PLAYER_BASE_Z;input.px=smoothP.x=0;}
@@ -3812,7 +3854,7 @@ async function quickTraining(record){
     byId('plain').disabled=byId('quick').disabled=false;byId('quick').textContent='התחל אימון עם מצלמה והקלטה';
     if(!ok)return;
   }
-  attempts.enable(record);
+  mirror.slow=false;attempts.enable(record);
   play('training');
 }
 byId('bCam').onclick=async()=>{
@@ -4344,9 +4386,13 @@ if(APK){
 }
 if(ROLE==='display'&&params.has('learn')){
   byId('controls').querySelector('h1').textContent='לימוד תנועה';
-  byId('intro').textContent='עמידת מוצא, חמש חבטות בקהנד וחמש פורהנד. דגימות התנועה נשמרות במכשיר ללא וידאו.';
+  byId('intro').textContent='עמידת מוצא, חמש חבטות בקהנד וחמש פורהנד. בחר לימוד עם צילום או בלעדיו.';
   byId('quick').classList.remove('primary');byId('learn').classList.add('primary');
-  byId('learn').textContent='הפעל מצלמה ללימוד תנועה';
+  byId('learn').textContent='לימוד ללא צילום';
+  if(params.has('slow')){
+    byId('intro').textContent='חמש חזרות איטיות בכל צד, עם הפסקות. כל ניסיון מצולם בנפרד במכשיר.';
+    byId('learn').classList.remove('primary');
+  }
 }else if(ROLE==='display'&&params.has('demo'))byId('demo').click();
 </script>
 </body>

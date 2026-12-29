@@ -7,7 +7,7 @@ const rid=()=>Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toStrin
 const id=k=>document.getElementById(k);
 const MB=1024*1024;
 const format=ms=>new Date(ms).toLocaleString('he-IL',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'});
-const reasons={hit:'מגע',assist:'מגע בסיוע',lost:'המעקב נקטע',idle:'לא זוהתה תנופה',timing:'פער בתזמון',
+const reasons={ready:'עמידת מוצא',back:'בקהנד',fore:'פורהנד',partial:'לימוד חלקי',hit:'מגע',assist:'מגע בסיוע',lost:'המעקב נקטע',idle:'לא זוהתה תנופה',timing:'פער בתזמון',
   outside:'מחוץ לטווח המחבט',paused:'הופסק',tracking:'חסרות דגימות',miss:'ללא מגע'};
 const label=m=>reasons[m.reason]||reasons.miss;
 
@@ -85,12 +85,12 @@ export class Attempts {
         rec.info.videoStartMs=Math.round(performance.now()-rec.t);
       }catch{rec.video=null;rec.info.videoError=true;}
     }
-    rec.limit=setTimeout(()=>{if(this.active===rec)this.end('timeout');},12000);
+    rec.limit=setTimeout(()=>{if(this.active===rec)this.end('timeout');},meta.mode==='slow'?35000:12000);
     this.status();
   }
   sample(now,m,cur,stamp){
     const rec=this.active;
-    if(!rec||rec.info.poses.length>=600)return;
+    if(!rec||rec.info.poses.length>=(rec.info.mode==='slow'?2100:600))return;
     const d=rec.info;
     if(!m?.visible||!cur)d.invalid++;
     const row={ms:Math.round(now-rec.t),stamp:round(stamp-rec.t),age:round(m?.age),hand:m?.hand,
@@ -98,6 +98,11 @@ export class Attempts {
     if(Array.isArray(m?.wr))row.measuredWrist=m.wr.slice(0,3).map(round);
     if(cur){
       row.wrist=xyz(cur.wr);row.head=xyz(cur.f.center);row.normal=xyz(cur.f.n);row.axis=xyz(cur.f.axis);
+      if(d.mode==='slow'){
+        row.body=cur.joints?.map(xyz);
+        row.racketCandidate=m.rim?{...m.rim}:null;
+        row.confidence=m.confidence?.slice();
+      }
       row.velocity=xyz(cur.velocity);row.rim=round(m.rim?.score);
       d.peak=Math.max(d.peak,round(cur.velocity.length()));
       if(m.L2?.length===33)row.landmarks=[11,12,13,14,15,16,23,24,25,26,27,28].map(i=>m.L2[i]?.slice(0,2));
@@ -125,7 +130,7 @@ export class Attempts {
       offset:w.meet?round(w.lastSwing.t-w.meet.t):null};
     if(s)d.shot={ms:round(s.time-rec.t),method:s.method,zone:s.zone,tilt:round(s.tiltDeg),kmh:round(s.ballKmh),
       result:s.result,source:s.source,timingMs:round(s.timingMs),swingOffset:round(s.swingOffset)};
-    d.reason=reasonFor(d);
+    d.reason=d.mode==='slow'?(ended==='learned'?d.drill:'partial'):reasonFor(d);
     if(rec.mr?.state==='recording')try{rec.mr.stop();}catch{rec.video=null;d.videoError=true;}
     const save=(async()=>{
       // A disconnected camera may never deliver the recorder's final event.
@@ -144,6 +149,7 @@ export class Attempts {
         // Avoid losing the only copy of this attempt when storage is full.
         this.enable(false);
       }
+      return !!d.bytes;
     })();
     this.writes.add(save);this.status();
     save.finally(()=>{this.writes.delete(save);this.status();});
@@ -170,7 +176,7 @@ export async function attachments(log,rows){
     info.push({...d,filename});
     if(blob)files.push(new File([blob],filename,{type:d.mime}));
   }
-  const report={version:'2.8.2',units:'m, ms, m/s',flightColumns:['ms','x','y','z','vx','vy','vz'],
+  const report={version:'2.8.3',units:'m, ms, m/s',flightColumns:['ms','x','y','z','vx','vy','vz'],
     landmarks:[11,12,13,14,15,16,23,24,25,26,27,28],attempts:info};
   files.push(new File([JSON.stringify(report)],'tennis-report.json',{type:'application/json'}));
   const summary=info.map(d=>d.number+'. '+label(d)+' · '+d.poses.length+' דגימות · '+d.invalid+' חסרות'+

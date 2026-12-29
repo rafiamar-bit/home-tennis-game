@@ -86,3 +86,23 @@ test('blurred racket follows forearm rotation with limited confidence and lifeti
   assert.equal(carryRim(held,.7,new V(.6,0,0),35),null);
   assert.equal(carryRim(held,2,new V(),45),null);
 });
+
+test('slow lesson accepts multi-second arcs only after a quiet return and rests between sides',async()=>{
+  const {Mirror,validProfile}=await import('../src/mirror.mjs');
+  const m=new Mirror();m.slow=true;
+  let t=0;
+  function take(x=0,n=1){for(let j=0;j<n;j++)m.sample(pose(t+=100,x),.95)}
+  take(0,49);assert.equal(m.step,0);
+  take(0,4);assert.equal(m.step,1);
+  for(let i=0;i<10;i++){
+    const sign=i<5?-1:1;
+    take(0,40);assert.equal(m.armed,false);
+    if(i===5){take(0,40);assert.equal(m.armed,false)}
+    take(0,16);assert.equal(m.armed,true);
+    for(let j=0;j<=20;j++)take(sign*j*.022);
+    for(let j=1;j<=40;j++)take(sign*(.44-j*.016));
+    assert.ok(m.returning);take(0,16);assert.equal(m.total,i);
+    take(0,9);assert.equal(m.total,i+1);
+  }
+  assert.ok(validProfile(m.saved));
+});

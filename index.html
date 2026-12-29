@@ -159,6 +159,7 @@ body:not(.focus) #recLamp{display:none}
 #eraseAttempts{color:#ffbcb6}
 @media(max-height:550px){#recLamp{top:50px;font-size:11px;padding:4px 7px}#history{padding:10px 14px}#history h2{font-size:18px}#recipientBox{display:flex;gap:10px;align-items:center}#recipientBox input{flex:1}}
 @media(max-width:515px){.archiveCols{display:block}#attemptList{width:100%;max-height:22dvh;margin-top:9px}#history{padding:14px}}
+#slow{width:100%;background:#d9fc74;color:#071928;margin:6px 0}
 #learn{width:100%;margin:6px 0;color:#ddff72;border:1px solid #caff5670}
 #learn.primary{color:#071928;background:#d9fc74}
 #lab{display:none;right:2vw;bottom:3vh;width:min(34vw,375px);padding:16px;z-index:6}
@@ -197,17 +198,18 @@ body.learning.focus #camview{max-height:68dvh}
   <div class="row"><button class="primary" id="meAgain">משחק חדש</button><button id="meClose">סגירה</button></div>
 </section>
 <aside id="lab" class="panel">
- <b id="labStage"></b><progress max="3" value="0" id="labMeter" aria-label="התקדמות הלימוד"></progress>
+ <small id="film"></small><b id="labStage"></b><progress max="3" value="0" id="labMeter" aria-label="התקדמות הלימוד"></progress>
  <canvas id="paths" width="520" height="104" aria-label="מסלולי היד בחזרות שנקלטו" hidden></canvas>
  <h2 id="labTitle" aria-live="polite"></h2><p id="labHint"></p><small id="latency"></small>
  <div class="row"><button id="watch">שחזור התנועות</button><button class="primary" id="practiceNow">מעבר לאימון</button></div>
- <div class="row"><button id="again">לימוד מחדש</button><button id="eraseMotion">מחיקת פרופיל</button></div>
+ <button id="clips" hidden>צפייה בסרטונים ושיתוף</button><div class="row"><button id="again">לימוד מחדש</button><button id="eraseMotion">מחיקת פרופיל</button></div>
 </aside>
 <section id="controls" class="panel">
   <button id="menuClose" type="button" aria-label="סגירה" title="סגירה">✕</button>
-  <div class="overline" dir="ltr"><i></i> HOME TENNIS &nbsp; / &nbsp; 2.8.2</div>
+  <div class="overline" dir="ltr"><i></i> HOME TENNIS &nbsp; / &nbsp; 2.8.3</div>
   <h1>עולים למגרש</h1>
   <p id="intro">כשהסימון הופך לירוק, הנף את המחבט קדימה. בעשרת כדורי החימום המשחק מתאים את התזמון לתנועה שלך.</p>
+  <button id="slow">צילום ולימוד איטי עם מחבט</button><small>וידאו ללא קול נשמר במכשיר. ודא שיש מקום להנפה ושהמחבט כולו בתמונה.</small>
   <button id="learn">לימוד תנועה אישי</button>
   <button id="quick" class="primary">התחל אימון עם מצלמה והקלטה</button>
   <small id="recNotice">הסרטונים נשמרים במכשיר ללא קול. השליחה במייל באישורך.</small>
@@ -294,4 +296,4 @@ body.learning.focus #camview{max-height:68dvh}
 </div>
 <video id="cam" playsinline muted style="display:none"></video>
 
-<script type="module" src="./game.js?v=2.8.2"></script></body></html>
+<script type="module" src="./game.js?v=2.8.3"></script></body></html>

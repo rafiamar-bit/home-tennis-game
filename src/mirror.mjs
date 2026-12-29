@@ -18,7 +18,7 @@ function representative(clips){
 export function validProfile(p){
   const vec=a=>a?.length===3&&Array.isArray(a)&&a.every(x=>Number.isFinite(x)&&Math.abs(x)<5);
   const validClip=a=>{
-    return Array.isArray(a)&&a.length>=3&&a.length<=160&&a.every((q,i)=>q&&Number.isFinite(q.t)&&
+    return Array.isArray(a)&&a.length>=3&&a.length<=240&&a.every((q,i)=>q&&Number.isFinite(q.t)&&
       (!i||q.t>a[i-1].t&&q.t-a[i-1].t<=300)&&[q.w,q.n,q.a].every(vec)&&q.j?.length===33&&
       Array.isArray(q.j)&&q.j.every(vec)&&q.h>.4&&q.h<1.5);
   };
@@ -31,8 +31,9 @@ export class Mirror {
     this.reset();
   }
   get total(){return this.draft.examples.back.length+this.draft.examples.fore.length;}
-  get stance(){return this.step?1:this.buf.length?Math.min(1,(this.buf.at(-1).t-this.buf[0].t)/STANCE):0;}
-  reset(){this.draft={examples:{back:[],fore:[]}};this.returning=false;this.rest=0;this.retry=false;this.step=0;this.clear();this.persisted=false;}
+  get settle(){return this.slow?5000:STANCE;}
+  get stance(){return this.step?1:this.buf.length?Math.min(1,(this.buf.at(-1).t-this.buf[0].t)/this.settle):0;}
+  reset(){this.videoMissing=false;this.draft={examples:{back:[],fore:[]}};this.returning=false;this.rest=0;this.retry=false;this.step=0;this.clear();this.persisted=false;}
   clear(){this.buf=[];this.peak=null;this.finish=null;this.neutral=null;this.returning=false;this.hold=0;this.armed=false;this.outSince=null;this.anchor=null;}
   forget(){this.saved=null;this.reset();try{localStorage.removeItem(key);return true;}catch{return false;}}
   sample(p,hip){
@@ -50,8 +51,8 @@ export class Mirror {
     if(!this.step){
       if(a.length&&(dist(q.w,a[0].w)>.095||[11,12,15,16].some(i=>dist(q.j[i],a[0].j[i])>.14)||Math.abs(hip-a[0].h)>.09))a.length=0;
       a.push(q);
-      if(t-a[0].t<STANCE||a.length<9)return;
-      this.draft.ready=a.slice(-160);this.step++;this.rest=t+550;this.clear();return;
+      if(t-a[0].t<this.settle||a.length<9)return;
+      this.draft.ready=a.slice(-160);this.step++;this.rest=t+(this.slow?4500:550);this.clear();return;
     }
     const ref=this.draft.ready.at(-1);
     const sign=(this.step===1?-1:1)*(p.hand==='R'?1:-1);
@@ -72,11 +73,11 @@ export class Mirror {
     a.push(q);
     if(!this.armed){
       while(a.length>2&&a[1].t<t-500)a.shift();
-      if(!stable(550)||t<this.rest)return;
+      if(!stable(this.slow?1800:550)||t<this.rest)return;
       this.armed=true;this.retry=false;this.anchor=null;this.hold=0;return;
     }
     if(!this.peak&&!this.outSince)while(a.length>2&&a[1].t<t-550)a.shift();
-    if(t-a[0].t>9000){this.clear();this.retry=true;return;}
+    if(t-a[0].t>(this.slow?18000:9000)){this.clear();this.retry=true;return;}
     if(!this.returning){
       if(u>Math.max(.15,base+.16)){
         this.outSince??=t;
@@ -84,26 +85,26 @@ export class Mirror {
       }
       if(!this.peak)return;
       const span=t-this.peak.t,travel=this.peak.u-u;
-      if(span>1550){this.clear();this.retry=true;return;}
-      if(span<55||t-this.outSince<95||travel<.33||u>base-.065||travel*1000/span<.48||travel*1000/span>12)return;
+      if(span>(this.slow?6000:1550)){this.clear();this.retry=true;return;}
+      if(span<55||t-this.outSince<95||travel<.33||u>base-.065||travel*1000/span<(this.slow?.055:.48)||travel*1000/span>12)return;
       this.finish=t;this.returning=true;this.anchor=null;this.hold=0;
       return;
     }
-    if(t-this.finish<360||!stable(950))return;
+    if(t-this.finish<360||!stable(this.slow?2000:950))return;
     const side=this.step===1?'back':'fore',clips=this.draft.examples[side];
     // Thin only after capturing the whole return. Preserve the fast stroke
     // and keep all gaps within the same continuity limit as the sensor.
     const clip=[a[0]];
     for(let i=1;i<a.length-1;i++){
-      const interval=Math.abs(a[i].t-this.finish)<520?32:95;
+      const interval=Math.abs(a[i].t-this.finish)<520?32:(this.slow?150:95);
       if(a[i].t-clip.at(-1).t>=interval||a[i+1].t-clip.at(-1).t>300)clip.push(a[i]);
     }
     clip.push(a.at(-1));
     clips.push(clip);
-    this.clear();this.rest=t+1300;
+    this.clear();this.rest=t+(this.slow?5000:1300);
     if(clips.length<REPS)return;
     this.draft[side]=representative(clips);
-    this.step++;this.rest=t+3500;
+    this.step++;this.rest=t+(this.slow?9000:3500);
     if(this.step===3){
       if(!validProfile(this.draft)){clips.pop();this.step=2;this.retry=true;return;}
       this.saved=this.draft;
